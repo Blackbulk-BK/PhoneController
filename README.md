@@ -8,6 +8,8 @@ Use an Android phone as a local keyboard, mouse, and virtual gamepad for a Windo
 - **Windows desktop app:** download the `PhoneController-Windows.zip` release asset, extract it, then open `Phone Controller.exe`.
 - **Source and install instructions:** this repository contains the Kotlin phone app, the C# desktop host, and the React/TypeScript browser controller.
 
+On Android, open the downloaded APK from **Downloads** and tap **Install**. If Android asks, allow the browser or file manager you used to install this APK. On Windows, extract the ZIP first and run `Phone Controller.exe` from the extracted folder.
+
 If you already installed an older debug APK, Android may require uninstalling it before installing a newly downloaded APK because GitHub Actions creates a fresh debug signing key for each run. This removes that older app's saved data.
 
 ## Connect the phone
@@ -22,6 +24,13 @@ If you already installed an older debug APK, Android may require uninstalling it
 The IP address is optional. If automatic scanning cannot find the PC, copy its Wi-Fi address from the Windows app and enter it in the phone app. The app does not ask you to enter a network port.
 
 The desktop PIN remains active until you choose **Generate new PIN** or close the desktop app. The PC asks you to approve each connection.
+
+## Quick example
+
+1. Open Notepad on the PC and leave the cursor in its blank document.
+2. Pair the phone using the steps above and approve it on the PC.
+3. Choose **Keyboard** on the phone and tap keys; the characters should appear in Notepad. Use **Mouse** to move the pointer and click, or open a game that accepts an Xbox 360 controller and choose **Gamepad**.
+4. Disconnect from the phone app when finished.
 
 ## Controls
 
