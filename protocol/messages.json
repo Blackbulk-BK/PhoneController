@@ -1,11 +1,28 @@
 {
-  "protocolVersion": 1,
+  "protocolVersion": 2,
+  "discovery": {
+    "serviceType": "_phonecontroller._tcp",
+    "serviceNamePrefix": "Phone Controller",
+    "notes": "DNS-SD advertises the PC address and connection endpoint. The pairing PIN is never included in discovery records."
+  },
   "messages": {
     "pair": { "type": "pair", "code": "six-digit-string" },
-    "paired": { "type": "paired", "desktop": "ip-address" },
+    "paired": { "type": "paired", "desktop": "ip-address", "gamepad": "boolean", "protocolVersion": 2 },
+    "error": { "type": "error", "message": "human-readable-reason" },
     "key": { "type": "key", "action": "down|up", "key": "Escape|a|..." },
-    "mouseMove": { "type": "mouse", "action": "move", "dx": 0, "dy": 0 },
+    "mouseMove": { "type": "mouse", "action": "move", "dx": 0.0, "dy": 0.0 },
     "mouseClick": { "type": "mouse", "action": "click", "button": "left|right|middle" },
-    "gamepad": { "type": "gamepad", "leftX": 0, "leftY": 0, "rightX": 0, "rightY": 0, "buttons": [] }
+    "mouseButton": { "type": "mouse", "action": "button", "button": "left|right|middle", "down": true },
+    "mouseScroll": { "type": "mouse", "action": "scroll", "dx": 0, "dy": 120 },
+    "gamepad": {
+      "type": "gamepad",
+      "leftX": 0.0,
+      "leftY": 0.0,
+      "rightX": 0.0,
+      "rightY": 0.0,
+      "leftTrigger": 0.0,
+      "rightTrigger": 0.0,
+      "buttons": ["A", "LB", "LeftStick", "Up"]
+    }
   }
 }

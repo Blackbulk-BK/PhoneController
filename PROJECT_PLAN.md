@@ -1,24 +1,28 @@
-# Implementation plan
+# Phone Controller
 
-## Architecture
+## Current architecture
 
-- Android phone controller: Kotlin + Jetpack Compose.
-- Windows desktop service: C# / .NET 8, local HTTP for static files and WebSockets for input messages.
-- Optional browser client: React + TypeScript + CSS.
-- Shared JSON protocol: `protocol/messages.json`.
+- Android controller: Kotlin, Jetpack Compose, OkHttp WebSockets, Android NSD discovery.
+- Windows desktop host: C# / .NET 8 WinForms, ASP.NET Core WebSockets, SendInput, and DNS-SD discovery.
+- Browser controller: React, TypeScript, and CSS, served by the Windows host.
+- Shared versioned JSON protocol: `protocol/messages.json`.
 
-## Included in this rebuild
+## Implemented
 
-- Six-digit pairing with a desktop approval prompt.
-- Android connect screen and Keyboard, Mouse, and Gamepad mode screens.
-- React browser client served from the desktop host when built.
-- Windows keyboard/mouse input via SendInput.
-- GitHub Actions jobs to build Android APK, Windows host, and web assets.
+- Six-digit PIN pairing with a confirmation prompt on the PC.
+- LAN device discovery in the desktop and Android apps; the phone also accepts a manually entered PC address.
+- Keyboard, mouse/touchpad, and gamepad controls in the mobile and browser apps.
+- Mouse click/drag/scroll, keyboard key release on disconnect, gamepad button/stick/trigger messages, and reconnect/error states.
+- A fixed internal host endpoint. The apps do not ask users to configure a port.
+- GitHub Actions builds for web, Android APK, and self-contained Windows desktop app; tagged releases attach APK and Windows ZIP.
 
-## Remaining before a production release
+## Build and install
 
-- TLS/WSS certificate provisioning and trusted pairing storage.
-- Windows tray UI and installer.
-- Test the ViGEm virtual gamepad adapter and document driver setup.
-- QR code scanning and device discovery.
-- Run the builds on real Android and Windows devices and refine based on those results.
+See [README.md](README.md) for Android installation, Windows desktop setup, pairing, controls, release downloads, and troubleshooting.
+
+## Remaining device-specific checks
+
+- Verify discovery and input on a real Redmi 12C and Windows PC over the same Wi-Fi network.
+- Virtual gamepad input requires the separate ViGEmBus driver; keyboard and mouse controls work without it.
+- Windows Firewall must allow the desktop host on a trusted private network for phone-to-PC connections.
+- Connections use local unencrypted WebSockets and should stay on a trusted network.

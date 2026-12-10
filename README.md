@@ -1,45 +1,69 @@
-# PhoneController
+# Phone Controller
 
-Local-network keyboard, mouse, and gamepad controls with a native Android app, Windows desktop host, and React/TypeScript browser client.
+Use an Android phone as a local keyboard, mouse, and virtual gamepad for a Windows PC. The phone and PC connect directly over the same private Wi-Fi. No account, cloud service, or relay is used.
 
-## Stack
+## Get the apps
 
-- Android: Kotlin, Jetpack Compose, OkHttp WebSocket
-- Desktop: C# / .NET 8, ASP.NET Core WebSockets, Windows SendInput
-- Browser: React, TypeScript, Vite, CSS
-- Shared protocol: JSON over WebSocket on the local network
+- **Android APK:** download `PhoneController.apk` from the [GitHub Releases page](https://github.com/Blackbulk-BK/PhoneController/releases).
+- **Windows desktop app:** download the `PhoneController-Windows.zip` release asset, extract it, then open `Phone Controller.exe`.
+- **Source and install instructions:** this repository contains the Kotlin phone app, the C# desktop host, and the React/TypeScript browser controller.
 
-The clients connect directly to the desktop host. No cloud service or relay is used.
+If you already installed an older debug APK, Android may require uninstalling it before installing a newly downloaded APK because GitHub Actions creates a fresh debug signing key for each run. This removes that older app's saved data.
 
-## Windows desktop
+## Connect the phone
+
+1. Connect the PC and Redmi 12C to the same private Wi-Fi network.
+2. Open **Phone Controller** on Windows. Leave the app open; its pairing PIN is shown in the window.
+3. Open the Android app and tap **Scan**. Choose the matching PC from the list. The address is filled in automatically.
+4. Enter the six-digit PIN and tap **Connect to PC**.
+5. Approve the request in the Windows app. The connected phone appears in the desktop window.
+6. Select Keyboard, Mouse, or Gamepad in the phone app. Tap **Disconnect from PC** when finished.
+
+The IP address is optional. If automatic scanning cannot find the PC, copy its Wi-Fi address from the Windows app and enter it in the phone app. The app does not ask you to enter a network port.
+
+The desktop PIN remains active until you choose **Generate new PIN** or close the desktop app. The PC asks you to approve each connection.
+
+## Controls
+
+- **Keyboard:** number and QWERTY rows, Tab, Shift, Ctrl, Alt, Space, Enter, Backspace, arrow keys, navigation keys, and F1–F12. Tap Shift, Ctrl, or Alt to hold it for a shortcut; tap again to release it.
+- **Mouse:** drag on the touchpad area to move the pointer; tap for left click; long-press for right click; use the buttons for middle click, scrolling, and click-and-drag.
+- **Gamepad:** left and right analog sticks, L3/R3, LT/RT triggers, LB/RB shoulders, D-pad, A/B/X/Y, View, Menu, and Guide.
+
+Keyboard and mouse use the Windows `SendInput` API. They cannot send input into an application running at a higher Windows privilege level than Phone Controller. A virtual Xbox 360 gamepad requires the ViGEmBus driver on Windows; install that driver before pairing if you need gamepad output. Without it, keyboard and mouse still work.
+
+## Build from source
+
+### Windows desktop
 
 1. Install the .NET 8 SDK.
-2. Optional browser client: open `apps/web`, run `npm install`, then `npm run build`.
-3. Open `apps/desktop` and run `dotnet run`.
-4. The host prints its local address and six-digit code. Approve each phone in the desktop console.
+2. In `apps/web`, run `npm install` and `npm run build` to build the browser assets used by the desktop host.
+3. From the repository root, run:
 
-## Android APK
+   ```powershell
+   dotnet publish apps/desktop/PhoneController.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/PhoneController
+   ```
 
-1. Install Android Studio and Android SDK 35.
-2. Open `apps/android` in Android Studio and allow Gradle sync.
-3. Build with the `app` run configuration or run `gradle assembleDebug`.
-4. The APK is written to `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
-5. Put the phone and PC on the same Wi-Fi. Enter the desktop address and pairing code, then approve on the PC.
+4. Open `artifacts/PhoneController/Phone Controller.exe`.
 
-GitHub Actions also builds the APK and publishes it as a workflow artifact on pushes and pull requests. For this build, download the `phonecontroller-android-apk` artifact from the [successful workflow run](https://github.com/Blackbulk-BK/PhoneController/actions/runs/48615369095). The APK is also saved locally at `D:\PhoneController\apk\PhoneController-debug.apk`.
+### Android APK
 
-## Example
+1. Install Android Studio with Android SDK 35 and JDK 17.
+2. Open `apps/android` in Android Studio and allow Gradle to sync.
+3. Build the `app` debug configuration. The APK is written to `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-Start the desktop host; it may show `http://192.168.1.20:8765` and a pairing code. Enter `192.168.1.20`, port `8765`, and that code in the phone app. Approve the request, select Keyboard, Mouse, or Gamepad, and use Disconnect when done.
+GitHub Actions builds the web assets, Android APK, and Windows self-contained app for every push. The APK and desktop zip are also attached to the latest GitHub Release.
 
-## Security and current scope
+## Security and network notes
 
-The host requires a short-lived pairing code and desktop approval. This prototype uses unencrypted local WebSocket traffic. Do not expose port 8765 to the internet or use it on public Wi-Fi. Gamepad output uses Nefarius ViGEm.Client and needs the ViGEmBus driver installed separately. That .NET client package is retired, so it may need replacement for future Windows releases; keyboard and mouse work without it.
+- Only pair on a trusted, private Wi-Fi network. The prototype uses an unencrypted local WebSocket connection; do not expose the host to the internet or use it on public Wi-Fi.
+- Windows Firewall may ask whether Phone Controller can communicate on a network. Allow it only on private networks so the phone can reach the PC.
+- Device discovery uses DNS-SD/mDNS. If a router blocks multicast discovery, enter the PC's local IP address in the phone app instead.
+- The service's network port is fixed internally and hidden from the app interface.
 
 ## Project map
 
-- `apps/android` — Kotlin Android app
-- `apps/desktop` — C# Windows host
-- `apps/web` — React/TypeScript client
-- `protocol` — shared message contract
-- `.github/workflows/build.yml` — build and APK artifact workflow
+- `apps/android` — Kotlin and Jetpack Compose Android app, OkHttp WebSocket client, Android NSD discovery
+- `apps/desktop` — C# WinForms host, ASP.NET Core WebSocket server, SendInput, ViGEm gamepad output
+- `apps/web` — React, TypeScript, and CSS browser controller
+- `protocol/messages.json` — shared version 2 message contract
+- `.github/workflows/build.yml` — Android, Windows, and web builds

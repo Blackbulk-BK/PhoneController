@@ -4,105 +4,282 @@ using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
 
-internal static class InputRouter {
-    private static readonly HashSet<ushort> HeldKeys = new();
-    private static readonly HashSet<uint> HeldMouse = new();
-    private static readonly Dictionary<string, ushort> KeyMap = BuildKeyMap();
-    private static ViGEmClient? GamepadClient;
-    private static IXbox360Controller? Gamepad;
-    internal static bool GamepadAvailable => Gamepad is not null;
+namespace PhoneController.Desktop;
 
-    static InputRouter() {
-        try {
-            GamepadClient = new ViGEmClient();
-            Gamepad = GamepadClient.CreateXbox360Controller();
-            Gamepad.Connect();
-        } catch (Exception ex) {
-            Console.WriteLine($"Virtual gamepad unavailable: {ex.Message}");
-            Gamepad = null;
+internal static class InputRouter
+{
+    private const uint MouseMove = 0x0001;
+    private const uint LeftDown = 0x0002;
+    private const uint LeftUp = 0x0004;
+    private const uint RightDown = 0x0008;
+    private const uint RightUp = 0x0010;
+    private const uint MiddleDown = 0x0020;
+    private const uint MiddleUp = 0x0040;
+    private const uint Wheel = 0x0800;
+    private const uint HorizontalWheel = 0x1000;
+    private const uint KeyUp = 0x0002;
+    private const uint KeyExtended = 0x0001;
+
+    private static readonly object Sync = new();
+    private static readonly HashSet<ushort> HeldKeys = new();
+    private static readonly HashSet<string> HeldMouseButtons = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (uint Down, uint Up)> MouseButtons = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["left"] = (LeftDown, LeftUp),
+        ["right"] = (RightDown, RightUp),
+        ["middle"] = (MiddleDown, MiddleUp)
+    };
+    private static readonly Dictionary<string, ushort> KeyMap = BuildKeyMap();
+    private static ViGEmClient? _gamepadClient;
+    private static IXbox360Controller? _gamepad;
+    private static string _gamepadStatus = "Virtual gamepad is not available";
+    private static double _mouseRemainderX;
+    private static double _mouseRemainderY;
+
+    internal static bool GamepadAvailable => _gamepad is not null;
+    internal static string GamepadStatus => _gamepad is not null ? "Virtual gamepad ready" : _gamepadStatus;
+
+    static InputRouter()
+    {
+        try
+        {
+            _gamepadClient = new ViGEmClient();
+            _gamepad = _gamepadClient.CreateXbox360Controller();
+            _gamepad.Connect();
+            _gamepadStatus = "Virtual gamepad ready";
+        }
+        catch (Exception ex)
+        {
+            try { _gamepadClient?.Dispose(); } catch { }
+            _gamepadClient = null;
+            _gamepad = null;
+            _gamepadStatus = $"Install ViGEmBus to enable gamepad output ({ex.Message})";
         }
     }
-    private static Dictionary<string, ushort> BuildKeyMap() {
-        var map = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase) {
-            ["Backspace"] = 0x08, ["Tab"] = 0x09, ["Enter"] = 0x0D, ["Shift"] = 0x10,
-            ["Ctrl"] = 0x11, ["Alt"] = 0x12, ["Escape"] = 0x1B, ["Space"] = 0x20,
-            ["PageUp"] = 0x21, ["PageDown"] = 0x22, ["End"] = 0x23, ["Home"] = 0x24,
-            ["ArrowLeft"] = 0x25, ["ArrowUp"] = 0x26, ["ArrowRight"] = 0x27, ["ArrowDown"] = 0x28,
-            ["Insert"] = 0x2D, ["Delete"] = 0x2E, ["CapsLock"] = 0x14,
-            ["-"] = 0xBD, ["="] = 0xBB, ["["] = 0xDB, ["]"] = 0xDD, ["\\"] = 0xDC,
-            [";"] = 0xBA, ["'"] = 0xDE, [","] = 0xBC, ["."] = 0xBE, ["/"] = 0xBF, ["`"] = 0xC0
+
+    private static Dictionary<string, ushort> BuildKeyMap()
+    {
+        var map = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Backspace"] = 0x08, ["Tab"] = 0x09, ["Enter"] = 0x0D,
+            ["Shift"] = 0x10, ["LeftShift"] = 0xA0, ["RightShift"] = 0xA1,
+            ["Ctrl"] = 0x11, ["LeftCtrl"] = 0xA2, ["RightCtrl"] = 0xA3,
+            ["Alt"] = 0x12, ["LeftAlt"] = 0xA4, ["RightAlt"] = 0xA5,
+            ["Escape"] = 0x1B, ["Space"] = 0x20, ["PageUp"] = 0x21,
+            ["PageDown"] = 0x22, ["End"] = 0x23, ["Home"] = 0x24,
+            ["ArrowLeft"] = 0x25, ["ArrowUp"] = 0x26, ["ArrowRight"] = 0x27,
+            ["ArrowDown"] = 0x28, ["PrintScreen"] = 0x2C, ["Insert"] = 0x2D,
+            ["Delete"] = 0x2E, ["CapsLock"] = 0x14, ["LeftWin"] = 0x5B,
+            ["RightWin"] = 0x5C, ["-" ] = 0xBD, ["="] = 0xBB, ["["] = 0xDB,
+            ["]"] = 0xDD, ["\\"] = 0xDC, [";"] = 0xBA, ["'"] = 0xDE,
+            [","] = 0xBC, ["."] = 0xBE, ["/"] = 0xBF, ["`"] = 0xC0,
+            ["NumpadAdd"] = 0x6B, ["NumpadSubtract"] = 0x6D,
+            ["NumpadMultiply"] = 0x6A, ["NumpadDivide"] = 0x6F,
+            ["NumpadDecimal"] = 0x6E
         };
-        for (ushort c = (ushort)'A'; c <= 'Z'; c++) map[((char)c).ToString()] = c;
-        for (ushort c = (ushort)'0'; c <= '9'; c++) map[((char)c).ToString()] = c;
+        for (ushort key = (ushort)'A'; key <= 'Z'; key++) map[((char)key).ToString()] = key;
+        for (ushort key = (ushort)'0'; key <= '9'; key++) map[((char)key).ToString()] = key;
+        for (ushort index = 0; index < 10; index++) map[$"F{index + 1}"] = (ushort)(0x70 + index);
+        map["F11"] = 0x7A;
+        map["F12"] = 0x7B;
+        for (ushort index = 0; index < 10; index++) map[$"Numpad{index}"] = (ushort)(0x60 + index);
         return map;
     }
 
-    internal static void Dispatch(JsonElement message) {
-        var type = message.TryGetProperty("type", out var t) ? t.GetString() : "";
-        if (type == "key") {
-            var name = message.GetProperty("key").GetString() ?? "";
-            if (!KeyMap.TryGetValue(name, out var key)) return;
-            var down = message.GetProperty("action").GetString() == "down";
-            if (down && HeldKeys.Add(key)) Keyboard(key, false);
-            else if (!down && HeldKeys.Remove(key)) Keyboard(key, true);
-        } else if (type == "mouse") {
-            var action = message.GetProperty("action").GetString();
-            if (action == "move") {
-                var dx = (int)Math.Clamp(message.GetProperty("dx").GetDouble(), -500, 500);
-                var dy = (int)Math.Clamp(message.GetProperty("dy").GetDouble(), -500, 500);
-                Mouse(0x0001, dx, dy);
-            } else if (action == "click") {
-                var button = message.GetProperty("button").GetString();
-                var flags = button switch { "left" => (0x0002u,0x0004u), "right" => (0x0008u,0x0010u), "middle" => (0x0020u,0x0040u), _ => (0u,0u) };
-                if (flags.Item1 != 0) { Mouse(flags.Item1); Mouse(flags.Item2); }
+    internal static void Dispatch(JsonElement message)
+    {
+        if (!message.TryGetProperty("type", out var typeValue) || typeValue.ValueKind != JsonValueKind.String)
+            return;
+
+        var type = typeValue.GetString();
+        lock (Sync)
+        {
+            switch (type)
+            {
+                case "key": DispatchKey(message); break;
+                case "mouse": DispatchMouse(message); break;
+                case "gamepad": DispatchGamepad(message); break;
             }
-        } else if (type == "gamepad" && Gamepad is not null) {
-            var pad = Gamepad;
-            pad.SetAxisValue(Xbox360Axis.LeftThumbX, Axis(message, "leftX"));
-            pad.SetAxisValue(Xbox360Axis.LeftThumbY, Axis(message, "leftY"));
-            pad.SetAxisValue(Xbox360Axis.RightThumbX, Axis(message, "rightX"));
-            pad.SetAxisValue(Xbox360Axis.RightThumbY, Axis(message, "rightY"));
-            pad.SetSliderValue(Xbox360Slider.LeftTrigger, Trigger(message, "LT"));
-            pad.SetSliderValue(Xbox360Slider.RightTrigger, Trigger(message, "RT"));
-            var buttons = message.TryGetProperty("buttons", out var list) && list.ValueKind == JsonValueKind.Array
-                ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pair in new Dictionary<string, Xbox360Button> {
-                ["A"] = Xbox360Button.A, ["B"] = Xbox360Button.B, ["X"] = Xbox360Button.X, ["Y"] = Xbox360Button.Y,
-                ["LB"] = Xbox360Button.LeftShoulder, ["RB"] = Xbox360Button.RightShoulder,
-                ["Back"] = Xbox360Button.Back, ["Start"] = Xbox360Button.Start,
-                ["Up"] = Xbox360Button.Up, ["Down"] = Xbox360Button.Down, ["Left"] = Xbox360Button.Left, ["Right"] = Xbox360Button.Right
-            }) pad.SetButtonState(pair.Value, buttons.Contains(pair.Key));
         }
     }
 
-    internal static void ReleaseAll() {
-        foreach (var key in HeldKeys.ToArray()) { Keyboard(key, true); HeldKeys.Remove(key); }
-        foreach (var button in HeldMouse.ToArray()) { Mouse(button); HeldMouse.Remove(button); }
-        if (Gamepad is not null) {
-            foreach (var button in new[] { Xbox360Button.A, Xbox360Button.B, Xbox360Button.X, Xbox360Button.Y, Xbox360Button.LeftShoulder, Xbox360Button.RightShoulder, Xbox360Button.Back, Xbox360Button.Start, Xbox360Button.Up, Xbox360Button.Down, Xbox360Button.Left, Xbox360Button.Right }) Gamepad.SetButtonState(button, false);
-            Gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0); Gamepad.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
-            Gamepad.SetAxisValue(Xbox360Axis.RightThumbX, 0); Gamepad.SetAxisValue(Xbox360Axis.RightThumbY, 0);
-            Gamepad.SetSliderValue(Xbox360Slider.LeftTrigger, 0); Gamepad.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+    private static void DispatchKey(JsonElement message)
+    {
+        if (!TryString(message, "key", out var name) || !TryString(message, "action", out var action)) return;
+        if (!KeyMap.TryGetValue(name, out var key)) return;
+        if (action == "down" && HeldKeys.Add(key)) SendKeyboard(key, false);
+        else if (action == "up" && HeldKeys.Remove(key)) SendKeyboard(key, true);
+    }
+
+    private static void DispatchMouse(JsonElement message)
+    {
+        if (!TryString(message, "action", out var action)) return;
+        switch (action)
+        {
+            case "move":
+                var dx = ReadFiniteNumber(message, "dx");
+                var dy = ReadFiniteNumber(message, "dy");
+                MoveMouse(dx, dy);
+                break;
+            case "click":
+                if (TryString(message, "button", out var clickButton) && MouseButtons.TryGetValue(clickButton, out var clickFlags))
+                {
+                    SendMouse(clickFlags.Down);
+                    SendMouse(clickFlags.Up);
+                }
+                break;
+            case "button":
+                if (!TryString(message, "button", out var button) || !MouseButtons.TryGetValue(button, out var flags)) break;
+                var isDown = message.TryGetProperty("down", out var downValue) && downValue.ValueKind == JsonValueKind.True;
+                if (isDown && HeldMouseButtons.Add(button)) SendMouse(flags.Down);
+                else if (!isDown && HeldMouseButtons.Remove(button)) SendMouse(flags.Up);
+                break;
+            case "scroll":
+                var vertical = (int)Math.Clamp(ReadFiniteNumber(message, "dy"), -1200, 1200);
+                var horizontal = (int)Math.Clamp(ReadFiniteNumber(message, "dx"), -1200, 1200);
+                if (vertical != 0) SendMouse(Wheel, mouseData: unchecked((uint)vertical));
+                if (horizontal != 0) SendMouse(HorizontalWheel, mouseData: unchecked((uint)horizontal));
+                break;
         }
     }
 
-    private static short Axis(JsonElement message, string name) => message.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? (short)Math.Clamp(number * 32767, -32768, 32767) : (short)0;
-    private static byte Trigger(JsonElement message, string name) => message.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? (byte)Math.Clamp(number * 255, 0, 255) : (byte)0;
+    private static void DispatchGamepad(JsonElement message)
+    {
+        var pad = _gamepad;
+        if (pad is null) return;
 
-    private static void Keyboard(ushort key, bool up) {
-        var extended = key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E;
-        var flags = (up ? 0x0002u : 0u) | (extended ? 0x0001u : 0u);
+        pad.SetAxisValue(Xbox360Axis.LeftThumbX, ReadAxis(message, "leftX"));
+        pad.SetAxisValue(Xbox360Axis.LeftThumbY, ReadAxis(message, "leftY"));
+        pad.SetAxisValue(Xbox360Axis.RightThumbX, ReadAxis(message, "rightX"));
+        pad.SetAxisValue(Xbox360Axis.RightThumbY, ReadAxis(message, "rightY"));
+        pad.SetSliderValue(Xbox360Slider.LeftTrigger, ReadTrigger(message, "leftTrigger", "LT"));
+        pad.SetSliderValue(Xbox360Slider.RightTrigger, ReadTrigger(message, "rightTrigger", "RT"));
+
+        var buttons = message.TryGetProperty("buttons", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString()!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, button) in new Dictionary<string, Xbox360Button>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["A"] = Xbox360Button.A, ["B"] = Xbox360Button.B, ["X"] = Xbox360Button.X, ["Y"] = Xbox360Button.Y,
+            ["LB"] = Xbox360Button.LeftShoulder, ["RB"] = Xbox360Button.RightShoulder,
+            ["Back"] = Xbox360Button.Back, ["Start"] = Xbox360Button.Start,
+            ["LeftStick"] = Xbox360Button.LeftThumb, ["RightStick"] = Xbox360Button.RightThumb,
+            ["Guide"] = Xbox360Button.Guide,
+            ["Up"] = Xbox360Button.Up, ["Down"] = Xbox360Button.Down,
+            ["Left"] = Xbox360Button.Left, ["Right"] = Xbox360Button.Right
+        })
+        {
+            pad.SetButtonState(button, buttons.Contains(name));
+        }
+    }
+
+    internal static void ReleaseAll()
+    {
+        lock (Sync)
+        {
+            foreach (var key in HeldKeys.ToArray()) SendKeyboard(key, true);
+            HeldKeys.Clear();
+
+            foreach (var button in HeldMouseButtons.ToArray())
+                if (MouseButtons.TryGetValue(button, out var flags)) SendMouse(flags.Up);
+            HeldMouseButtons.Clear();
+            _mouseRemainderX = 0;
+            _mouseRemainderY = 0;
+
+            if (_gamepad is null) return;
+            foreach (var button in new[]
+            {
+                Xbox360Button.A, Xbox360Button.B, Xbox360Button.X, Xbox360Button.Y,
+                Xbox360Button.LeftShoulder, Xbox360Button.RightShoulder,
+                Xbox360Button.Back, Xbox360Button.Start, Xbox360Button.Up,
+                Xbox360Button.Down, Xbox360Button.Left, Xbox360Button.Right,
+                Xbox360Button.LeftThumb, Xbox360Button.RightThumb, Xbox360Button.Guide
+            }) _gamepad.SetButtonState(button, false);
+            _gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
+            _gamepad.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
+            _gamepad.SetAxisValue(Xbox360Axis.RightThumbX, 0);
+            _gamepad.SetAxisValue(Xbox360Axis.RightThumbY, 0);
+            _gamepad.SetSliderValue(Xbox360Slider.LeftTrigger, 0);
+            _gamepad.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+        }
+    }
+
+    private static bool TryString(JsonElement element, string name, out string value)
+    {
+        value = string.Empty;
+        if (!element.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.String) return false;
+        value = property.GetString() ?? string.Empty;
+        return true;
+    }
+
+    private static double ReadFiniteNumber(JsonElement element, string name)
+    {
+        return element.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) && double.IsFinite(number)
+            ? Math.Clamp(number, -1200, 1200)
+            : 0;
+    }
+
+    private static short ReadAxis(JsonElement element, string name)
+    {
+        var value = Math.Clamp(ReadFiniteNumber(element, name), -1, 1);
+        return (short)Math.Round(value * 32767);
+    }
+
+    private static byte ReadTrigger(JsonElement element, string primary, string legacy)
+    {
+        var value = element.TryGetProperty(primary, out var current) && current.TryGetDouble(out var currentNumber)
+            ? currentNumber
+            : ReadFiniteNumber(element, legacy);
+        if (!double.IsFinite(value)) return 0;
+        return (byte)Math.Round(Math.Clamp(value, 0, 1) * 255);
+    }
+
+    private static void MoveMouse(double dx, double dy)
+    {
+        const double sensitivity = 1.45;
+        var targetX = dx * sensitivity + _mouseRemainderX;
+        var targetY = dy * sensitivity + _mouseRemainderY;
+        var moveX = (int)Math.Clamp(Math.Truncate(targetX), -900, 900);
+        var moveY = (int)Math.Clamp(Math.Truncate(targetY), -900, 900);
+        _mouseRemainderX = targetX - moveX;
+        _mouseRemainderY = targetY - moveY;
+        if (moveX != 0 || moveY != 0) SendMouse(MouseMove, moveX, moveY);
+    }
+
+    private static void SendKeyboard(ushort key, bool up)
+    {
+        var extended = key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E or 0x5B or 0x5C or 0xA3 or 0xA5;
+        var flags = (up ? KeyUp : 0) | (extended ? KeyExtended : 0);
         var input = new INPUT { type = 1, data = new INPUTUNION { keyboard = new KEYBDINPUT { wVk = key, dwFlags = flags } } };
-        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+        _ = SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
-    private static void Mouse(uint flags, int dx = 0, int dy = 0) {
-        var input = new INPUT { type = 0, data = new INPUTUNION { mouse = new MOUSEINPUT { dx = dx, dy = dy, dwFlags = flags } } };
-        SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
+
+    private static void SendMouse(uint flags, int dx = 0, int dy = 0, uint mouseData = 0)
+    {
+        var input = new INPUT { type = 0, data = new INPUTUNION { mouse = new MOUSEINPUT { dx = dx, dy = dy, mouseData = mouseData, dwFlags = flags } } };
+        _ = SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>());
     }
-    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
-    [StructLayout(LayoutKind.Sequential)] private struct INPUT { public uint type; public INPUTUNION data; }
-    [StructLayout(LayoutKind.Explicit)] private struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mouse; [FieldOffset(0)] public KEYBDINPUT keyboard; }
-    [StructLayout(LayoutKind.Sequential)] private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public UIntPtr dwExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)] private struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public UIntPtr dwExtraInfo; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT { public uint type; public INPUTUNION data; }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct INPUTUNION
+    {
+        [FieldOffset(0)] public MOUSEINPUT mouse;
+        [FieldOffset(0)] public KEYBDINPUT keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public UIntPtr dwExtraInfo; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public UIntPtr dwExtraInfo; }
 }
