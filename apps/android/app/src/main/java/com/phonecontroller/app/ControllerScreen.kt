@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,34 +29,196 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import org.json.JSONObject
 import kotlin.math.roundToInt
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 
-private val Ink = Color(0xFF0B1119)
-private val Panel = Color(0xFF151F2C)
-private val PanelRaised = Color(0xFF1D2A3A)
-private val Outline = Color(0xFF304154)
-private val Mint = Color(0xFF91E8C5)
-private val PrimaryText = Color(0xFFF1F6F8)
-private val MutedText = Color(0xFFA2B2C1)
-private val ErrorColor = Color(0xFFFFA99F)
+private data class UiPalette(val background: Color, val panel: Color, val raised: Color, val outline: Color, val accent: Color, val text: Color, val muted: Color, val error: Color)
+private val DarkPalette = UiPalette(Color(0xFF0B1119), Color(0xFF151F2C), Color(0xFF1D2A3A), Color(0xFF304154), Color(0xFF91E8C5), Color(0xFFF1F6F8), Color(0xFFA2B2C1), Color(0xFFFFA99F))
+private val LightPalette = UiPalette(Color(0xFFF3F6F8), Color(0xFFFFFFFF), Color(0xFFE8EEF2), Color(0xFFC6D0D8), Color(0xFF176B52), Color(0xFF18252E), Color(0xFF526674), Color(0xFFB42318))
+private val LocalUiPalette = compositionLocalOf { DarkPalette }
+private val Ink: Color @Composable get() = LocalUiPalette.current.background
+private val Panel: Color @Composable get() = LocalUiPalette.current.panel
+private val PanelRaised: Color @Composable get() = LocalUiPalette.current.raised
+private val Outline: Color @Composable get() = LocalUiPalette.current.outline
+private val Mint: Color @Composable get() = LocalUiPalette.current.accent
+private val PrimaryText: Color @Composable get() = LocalUiPalette.current.text
+private val MutedText: Color @Composable get() = LocalUiPalette.current.muted
+private val ErrorColor: Color @Composable get() = LocalUiPalette.current.error
+
+private data class PadLayoutEditor(
+    val positions: Map<String, Offset>,
+    val editing: Boolean,
+    val scale: Float,
+    val move: (String, Float, Float) -> Unit,
+    val save: () -> Unit
+)
+
+private val LocalPadLayoutEditor = compositionLocalOf {
+    PadLayoutEditor(emptyMap(), false, 1f, { _, _, _ -> }, {})
+}
+private val PadMappingChoices = listOf("A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LeftStick", "RightStick", "Up", "Down", "Left", "Right")
+private val PadDefaultPositions = mapOf(
+    "LB" to Offset(.18f, .12f), "RB" to Offset(.82f, .12f),
+    "Back" to Offset(.44f, .15f), "Start" to Offset(.56f, .15f), "Guide" to Offset(.50f, .34f),
+    "Up" to Offset(.20f, .32f), "Left" to Offset(.105f, .47f), "Right" to Offset(.295f, .47f), "Down" to Offset(.20f, .62f),
+    "Y" to Offset(.80f, .32f), "X" to Offset(.705f, .47f), "B" to Offset(.895f, .47f), "A" to Offset(.80f, .62f)
+)
 
 private enum class ControlMode(val title: String) { KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad") }
 
 @Composable
 fun ControllerScreen() {
     val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("phone-controller", android.content.Context.MODE_PRIVATE) }
+    var themeChoice by remember { mutableStateOf(preferences.getString("theme", "system") ?: "system") }
+    var accentChoice by remember { mutableStateOf(preferences.getString("accent", "mint") ?: "mint") }
+    var fontChoice by remember { mutableStateOf(preferences.getString("font", "sans") ?: "sans") }
+    var fontScale by remember { mutableFloatStateOf(preferences.getFloat("font-scale", 1f).coerceIn(.85f, 1.2f)) }
+    var showAppearance by remember { mutableStateOf(false) }
+    val dark = when (themeChoice) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    val palette = remember(dark, accentChoice) { resolvePalette(dark, accentChoice) }
+    val typeface = when (fontChoice) { "serif" -> androidx.compose.ui.text.font.FontFamily.Serif; "mono" -> androidx.compose.ui.text.font.FontFamily.Monospace; else -> androidx.compose.ui.text.font.FontFamily.SansSerif }
+    val density = LocalDensity.current
+    val scheme = if (dark) darkColorScheme(
+        primary = palette.accent, onPrimary = palette.background, secondary = palette.accent, onSecondary = palette.background,
+        background = palette.background, onBackground = palette.text, surface = palette.panel, onSurface = palette.text,
+        error = palette.error
+    ) else lightColorScheme(
+        primary = palette.accent, onPrimary = Color.White, secondary = palette.accent, onSecondary = Color.White,
+        background = palette.background, onBackground = palette.text, surface = palette.panel, onSurface = palette.text,
+        error = palette.error
+    )
+    val activity = context as? android.app.Activity
+    SideEffect {
+        activity?.window?.statusBarColor = palette.background.toArgb()
+        activity?.window?.navigationBarColor = palette.background.toArgb()
+        activity?.window?.let {
+            val controller = WindowCompat.getInsetsController(it, it.decorView)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+    CompositionLocalProvider(LocalDensity provides density.copy(fontScale = density.fontScale * fontScale)) {
+      MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(LocalUiPalette provides palette, androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(fontFamily = typeface)) {
+            ControllerScreenBody { showAppearance = true }
+            if (showAppearance) {
+                AppearanceSettingsDialog(
+                    themeChoice, accentChoice, fontChoice, fontScale,
+                    onTheme = { themeChoice = it; preferences.edit().putString("theme", it).apply() },
+                    onAccent = { accentChoice = it; preferences.edit().putString("accent", it).apply() },
+                    onFont = { fontChoice = it; preferences.edit().putString("font", it).apply() },
+                    onFontScale = { fontScale = it; preferences.edit().putFloat("font-scale", it).apply() },
+                    onReset = { themeChoice = "system"; accentChoice = "mint"; fontChoice = "sans"; fontScale = 1f; preferences.edit().remove("theme").remove("accent").remove("font").remove("font-scale").apply() },
+                    onClose = { showAppearance = false }
+                )
+            }
+        }
+      }
+    }
+}
+
+private fun resolvePalette(dark: Boolean, accent: String): UiPalette {
+    val selected = when (accent) {
+        "blue" -> if (dark) Color(0xFF8FC6FF) else Color(0xFF1B5E9B)
+        "coral" -> if (dark) Color(0xFFFF9A8F) else Color(0xFFAA3B32)
+        "violet" -> if (dark) Color(0xFFC5A6FF) else Color(0xFF61449B)
+        else -> if (dark) DarkPalette.accent else LightPalette.accent
+    }
+    val base = if (dark) DarkPalette else LightPalette
+    return base.copy(accent = selected)
+}
+
+@Composable
+private fun AppearanceSettingsDialog(theme: String, accent: String, font: String, fontScale: Float, onTheme: (String) -> Unit, onAccent: (String) -> Unit, onFont: (String) -> Unit, onFontScale: (Float) -> Unit, onReset: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Customization", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("THEME", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                listOf("system" to "System default", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { onTheme(value) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = theme == value, onClick = { onTheme(value) }, colors = RadioButtonDefaults.colors(selectedColor = Mint))
+                        Text(label, color = PrimaryText)
+                    }
+                }
+                Text("ACCENT COLOR", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                listOf("mint" to "Mint", "blue" to "Blue", "coral" to "Coral", "violet" to "Violet").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { onAccent(value) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = accent == value, onClick = { onAccent(value) }, colors = RadioButtonDefaults.colors(selectedColor = Mint))
+                        Text(label, color = PrimaryText)
+                    }
+                }
+                Text("FONT FAMILY", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                listOf("sans" to "Sans", "serif" to "Serif", "mono" to "Monospace").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { onFont(value) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = font == value, onClick = { onFont(value) }, colors = RadioButtonDefaults.colors(selectedColor = Mint))
+                        Text(label, color = PrimaryText)
+                    }
+                }
+                Text("TEXT SIZE · ${(fontScale * 100).toInt()}%", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+                Slider(value = fontScale, onValueChange = onFontScale, valueRange = .85f..1.2f, colors = SliderDefaults.colors(thumbColor = Mint, activeTrackColor = Mint))
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done", color = Mint) } },
+        dismissButton = { TextButton(onClick = onReset) { Text("Reset defaults", color = MutedText) } },
+        containerColor = Panel,
+        titleContentColor = PrimaryText,
+        textContentColor = PrimaryText
+    )
+}
+
+@Composable
+private fun ControllerScreenBody(onSettingsClick: () -> Unit) {
+    val context = LocalContext.current
     var connection by remember { mutableStateOf(ConnectionState()) }
     var discovery by remember { mutableStateOf(DiscoveryState()) }
     var address by remember { mutableStateOf("") }
+    var tlsFingerprint by remember { mutableStateOf("") }
+    var fingerprintVerified by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var selectedPc by remember { mutableStateOf<DiscoveredPc?>(null) }
     var mode by remember { mutableStateOf(ControlMode.KEYBOARD) }
 
     val client = remember { PhoneControllerClient { connection = it } }
     val lanDiscovery = remember { LanDiscovery(context) { discovery = it } }
+    val scanPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) lanDiscovery.scan()
+        else discovery = discovery.copy(message = "Nearby-device permission is needed to scan. You can still enter the PC address and TLS pin manually.")
+    }
+    fun startDiscoveryScan() {
+        if (android.os.Build.VERSION.SDK_INT < 23 || ContextCompat.checkSelfPermission(context, scanPermission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            lanDiscovery.scan()
+        } else permissionLauncher.launch(scanPermission)
+    }
+    LaunchedEffect(Unit) { startDiscoveryScan() }
+    var lastAutomaticAttempt by remember { mutableStateOf("") }
+    fun connectToPc() {
+        val target = address.trim().ifBlank { selectedPc?.address.orEmpty() }
+        val targetPort = if (address.isBlank()) selectedPc?.port else null
+        lastAutomaticAttempt = "$target|${selectedPc?.port}|$pin|$tlsFingerprint"
+        client.connect(target, targetPort, pin, tlsFingerprint)
+    }
+    LaunchedEffect(pin, address, selectedPc, tlsFingerprint, fingerprintVerified) {
+        val validTlsPin = tlsFingerprint.filter(Char::isLetterOrDigit).length == 64
+        val target = address.trim().ifBlank { selectedPc?.address.orEmpty() }
+        val attemptKey = "$target|${selectedPc?.port}|$pin|$tlsFingerprint"
+        if (pin.length == 6 && validTlsPin && fingerprintVerified && target.isNotBlank() && !connection.busy && attemptKey != lastAutomaticAttempt) connectToPc()
+    }
     DisposableEffect(client, lanDiscovery) {
         onDispose {
             lanDiscovery.close()
@@ -69,8 +233,9 @@ fun ControllerScreen() {
     LaunchedEffect(discovery.devices, address, selectedPc) {
         if (address.isBlank() && selectedPc == null && discovery.devices.size == 1) {
             selectedPc = discovery.devices.first()
+            tlsFingerprint = selectedPc?.tlsFingerprint.orEmpty()
         }
-        if (selectedPc != null && selectedPc !in discovery.devices) selectedPc = null
+        if (selectedPc != null && selectedPc !in discovery.devices) { selectedPc = null; tlsFingerprint = ""; fingerprintVerified = false }
     }
 
     Column(
@@ -83,27 +248,26 @@ fun ControllerScreen() {
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Header(connection)
+        Header(connection, onSettingsClick)
         if (!connection.connected) {
             PairingScreen(
                 connection = connection,
                 discovery = discovery,
                 selectedPc = selectedPc,
                 address = address,
+                tlsFingerprint = tlsFingerprint,
+                fingerprintVerified = fingerprintVerified,
                 pin = pin,
-                onAddressChange = { address = it; selectedPc = null },
+                onAddressChange = { address = it; selectedPc = null; tlsFingerprint = ""; fingerprintVerified = false },
+                onFingerprintChange = { tlsFingerprint = it; fingerprintVerified = false },
+                onFingerprintVerified = { fingerprintVerified = it },
                 onPinChange = { pin = it.filter(Char::isDigit).take(6) },
-                onScan = { selectedPc = null; lanDiscovery.scan() },
-                onSelectPc = { selectedPc = it; address = "" },
-                onConnect = {
-                    val chosen = selectedPc
-                    val host = address.trim().ifBlank { chosen?.address.orEmpty() }
-                    val port = if (address.isBlank()) chosen?.port else null
-                    client.connect(host, port, pin)
-                },
+                onScan = { selectedPc = null; tlsFingerprint = ""; fingerprintVerified = false; startDiscoveryScan() },
+                onSelectPc = { selectedPc = it; address = ""; tlsFingerprint = it.tlsFingerprint; fingerprintVerified = false },
+                onConnect = { connectToPc() },
                 onRetry = {
-                    if (address.isBlank() && selectedPc == null) lanDiscovery.scan()
-                    else client.connect(address.trim().ifBlank { selectedPc?.address.orEmpty() }, if (address.isBlank()) selectedPc?.port else null, pin)
+                    if (address.isBlank() && selectedPc == null) startDiscoveryScan()
+                    else { lastAutomaticAttempt = ""; connectToPc() }
                 }
             )
         } else {
@@ -126,7 +290,7 @@ fun ControllerScreen() {
 }
 
 @Composable
-private fun Header(connection: ConnectionState) {
+private fun Header(connection: ConnectionState, onSettingsClick: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(Mint),
@@ -139,6 +303,9 @@ private fun Header(connection: ConnectionState) {
             Text("LOCAL PC CONTROL", color = MutedText, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
         }
         StatusPill(connection)
+        TextButton(onClick = onSettingsClick, contentPadding = PaddingValues(horizontal = 5.dp)) {
+            Text("⚙", color = Mint, fontSize = 18.sp)
+        }
     }
 }
 
@@ -174,8 +341,12 @@ private fun PairingScreen(
     discovery: DiscoveryState,
     selectedPc: DiscoveredPc?,
     address: String,
+    tlsFingerprint: String,
+    fingerprintVerified: Boolean,
     pin: String,
     onAddressChange: (String) -> Unit,
+    onFingerprintChange: (String) -> Unit,
+    onFingerprintVerified: (Boolean) -> Unit,
     onPinChange: (String) -> Unit,
     onScan: () -> Unit,
     onSelectPc: (DiscoveredPc) -> Unit,
@@ -228,6 +399,35 @@ private fun PairingScreen(
                 )
 
                 OutlinedTextField(
+                    value = tlsFingerprint,
+                    onValueChange = onFingerprintChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("PC TLS SHA-256 pin") },
+                    placeholder = { Text("Auto-filled by scan; paste from desktop for manual IP") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = inputColors(),
+                    textStyle = MaterialTheme.typography.bodySmall
+                )
+
+                val verificationCode = tlsFingerprint.filter(Char::isLetterOrDigit).uppercase().take(8)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = fingerprintVerified,
+                        onCheckedChange = onFingerprintVerified,
+                        enabled = verificationCode.length == 8,
+                        colors = CheckboxDefaults.colors(checkedColor = Mint, checkmarkColor = Ink, uncheckedColor = Outline)
+                    )
+                    Text(
+                        if (verificationCode.length == 8) "I checked $verificationCode against the desktop" else "Scan for a verified desktop TLS pin",
+                        color = MutedText,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+
+                OutlinedTextField(
                     value = pin,
                     onValueChange = onPinChange,
                     modifier = Modifier.fillMaxWidth(),
@@ -248,7 +448,8 @@ private fun PairingScreen(
                     )
                 }
 
-                val canConnect = pin.length == 6 && (address.isNotBlank() || selectedPc != null) && !connection.busy
+                val validFingerprint = tlsFingerprint.filter(Char::isLetterOrDigit).length == 64
+                val canConnect = pin.length == 6 && validFingerprint && fingerprintVerified && (address.isNotBlank() || selectedPc != null) && !connection.busy
                 Button(
                     onClick = onConnect,
                     enabled = canConnect,
@@ -260,7 +461,7 @@ private fun PairingScreen(
                 }
 
                 if (connection.phase == ConnectionPhase.ERROR || connection.phase == ConnectionPhase.DISCONNECTED) {
-                    TextButton(onClick = onRetry, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    TextButton(onClick = onRetry, enabled = fingerprintVerified, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text("Scan or try again", color = Mint, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -291,7 +492,7 @@ private fun PcRow(pc: DiscoveredPc, selected: Boolean, onClick: () -> Unit) {
             Text(pc.name, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(pc.address, color = MutedText, fontSize = 11.sp)
         }
-        Text(if (selected) "SELECTED" else "CHOOSE", color = if (selected) Mint else MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            Text(if (pc.tlsFingerprint.length == 64) if (selected) "TLS PINNED" else "TLS" else "NO TLS PIN", color = if (selected && pc.tlsFingerprint.length == 64) Mint else MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -311,23 +512,44 @@ private fun ModeSelector(mode: ControlMode, onSelect: (ControlMode) -> Unit) {
     }
 }
 
-private data class KeySpec(val label: String, val code: String = label, val weight: Float = 1f, val modifierKey: Boolean = false)
+private data class KeySpec(
+    val label: String,
+    val code: String = label,
+    val weight: Float = 1f,
+    val modifierKey: Boolean = false,
+    val character: String? = null,
+    val shiftedCharacter: String? = null,
+    val togglesSymbols: Boolean = false
+)
 
 @Composable
 private fun KeyboardPanel(client: PhoneControllerClient) {
     var heldModifiers by remember { mutableStateOf(setOf<String>()) }
+    var showSymbols by remember { mutableStateOf(false) }
     val currentModifiers by rememberUpdatedState(heldModifiers)
     DisposableEffect(client) {
         onDispose { currentModifiers.forEach(client::keyUp) }
     }
 
-    val rows = listOf(
-        listOf("1","2","3","4","5","6","7","8","9","0").map { KeySpec(it) },
-        "qwertyuiop".map { KeySpec(it.toString()) },
-        "asdfghjkl".map { KeySpec(it.toString()) },
-        listOf(KeySpec("⇧", "Shift", 1.35f, true)) + "zxcvbnm".map { KeySpec(it.toString()) } + KeySpec("⌫", "Backspace", 1.4f),
-        listOf(KeySpec("Tab", "Tab", 1.1f), KeySpec("Ctrl", "Ctrl", 1.15f, true), KeySpec("Alt", "Alt", 1.05f, true), KeySpec("Space", "Space", 3.5f), KeySpec("Enter", "Enter", 1.5f)),
-        listOf(KeySpec("Esc", "Escape", 1.1f), KeySpec("←", "ArrowLeft"), KeySpec("↓", "ArrowDown"), KeySpec("↑", "ArrowUp"), KeySpec("→", "ArrowRight"))
+    val digitShift = listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")")
+    val numberRow = (0..9).map { index ->
+        val digit = ((index + 1) % 10).toString()
+        KeySpec(digit, code = digit, character = digit, shiftedCharacter = digitShift[index])
+    }
+    val rows = if (!showSymbols) listOf(
+        numberRow,
+        "qwertyuiop".map { char -> KeySpec(char.toString(), code = char.uppercase(), character = char.toString(), shiftedCharacter = char.uppercase()) },
+        "asdfghjkl".map { char -> KeySpec(char.toString(), code = char.uppercase(), character = char.toString(), shiftedCharacter = char.uppercase()) },
+        listOf(KeySpec("⇧", "Shift", 1.35f, true)) + "zxcvbnm".map { char -> KeySpec(char.toString(), code = char.uppercase(), character = char.toString(), shiftedCharacter = char.uppercase()) } + KeySpec("⌫", "Backspace", 1.4f),
+        listOf(KeySpec("?123", "Symbols", 1.25f, togglesSymbols = true), KeySpec("Ctrl", "Ctrl", 1.05f, true), KeySpec("Alt", "Alt", .9f, true), KeySpec("Space", "Space", 2.7f, character = " "), KeySpec(".", ".", .75f, character = ".", shiftedCharacter = ">"), KeySpec("Enter", "Enter", 1.2f)),
+        listOf(KeySpec("Tab", "Tab", 1.1f), KeySpec("Esc", "Escape", .9f), KeySpec("←", "ArrowLeft"), KeySpec("↓", "ArrowDown"), KeySpec("↑", "ArrowUp"), KeySpec("→", "ArrowRight"))
+    ) else listOf(
+        numberRow,
+        listOf("~", "!", "@", "#", "$", "%", "^", "&", "*", "(", ")").map { KeySpec(it, it, .9f, character = it) },
+        listOf("`", "-", "_", "=", "+", "[", "]", "{", "}", "\\", "|").map { KeySpec(it, it, .9f, character = it) },
+        listOf(";", ":", "'", "\"", ",", "<", ".", ">", "/", "?").map { KeySpec(it, it, character = it) },
+        listOf(KeySpec("ABC", "Symbols", 1.2f, togglesSymbols = true), KeySpec("Ctrl", "Ctrl", 1f, true), KeySpec("Alt", "Alt", .9f, true), KeySpec("Space", "Space", 2.8f, character = " "), KeySpec("⌫", "Backspace", 1f), KeySpec("Enter", "Enter", 1.2f)),
+        listOf(KeySpec("Tab", "Tab", 1.1f), KeySpec("Esc", "Escape", .9f), KeySpec("←", "ArrowLeft"), KeySpec("↓", "ArrowDown"), KeySpec("↑", "ArrowUp"), KeySpec("→", "ArrowRight"))
     )
 
     Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
@@ -342,14 +564,24 @@ private fun KeyboardPanel(client: PhoneControllerClient) {
                             modifier = Modifier.weight(key.weight).height(if (key.weight > 2f) 47.dp else 45.dp),
                             selected = active,
                             compact = key.weight < 1.4f,
+                            secondary = key.shiftedCharacter,
                             onClick = {
-                                if (key.modifierKey) {
+                                if (key.togglesSymbols) {
+                                    showSymbols = !showSymbols
+                                } else if (key.modifierKey) {
                                     if (key.code in heldModifiers) {
                                         client.keyUp(key.code)
                                         heldModifiers = heldModifiers - key.code
                                     } else {
                                         client.keyDown(key.code)
                                         heldModifiers = heldModifiers + key.code
+                                    }
+                                } else if (key.character != null) {
+                                    val usesShortcutModifier = heldModifiers.any { it == "Ctrl" || it == "Alt" }
+                                    if (usesShortcutModifier) client.pressKey(key.code)
+                                    else {
+                                        val output = if ("Shift" in heldModifiers) key.shiftedCharacter ?: key.character.uppercase() else key.character
+                                        client.typeText(output)
                                     }
                                 } else client.pressKey(key.code)
                             }
@@ -381,7 +613,7 @@ private fun KeyboardPanel(client: PhoneControllerClient) {
 }
 
 @Composable
-private fun KeyCap(label: String, modifier: Modifier = Modifier, selected: Boolean = false, compact: Boolean = false, onClick: () -> Unit) {
+private fun KeyCap(label: String, modifier: Modifier = Modifier, selected: Boolean = false, compact: Boolean = false, secondary: String? = null, onClick: () -> Unit) {
     Box(
         modifier.clip(RoundedCornerShape(10.dp))
             .background(if (selected) Color(0xFF25483C) else PanelRaised)
@@ -390,7 +622,10 @@ private fun KeyCap(label: String, modifier: Modifier = Modifier, selected: Boole
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (selected) Mint else PrimaryText, fontSize = if (compact) 9.sp else 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (secondary != null) Text(secondary, color = if (selected) Mint else MutedText, fontSize = 7.sp, lineHeight = 8.sp, maxLines = 1)
+            Text(label, color = if (selected) Mint else PrimaryText, fontSize = if (compact) 10.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 }
 
@@ -410,17 +645,39 @@ private fun MousePanel(client: PhoneControllerClient) {
                     Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(17.dp))
                         .background(PanelRaised).border(1.dp, Outline, RoundedCornerShape(17.dp))
                         .pointerInput(client) {
-                            detectDragGestures { change, amount ->
-                                change.consume()
-                                client.mouseMove(amount.x, amount.y)
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val pointerId = down.id
+                                var previous = down.position
+                                var accumulatedX = 0f
+                                var accumulatedY = 0f
+                                var dragging = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    val dx = change.position.x - previous.x
+                                    val dy = change.position.y - previous.y
+                                    accumulatedX += dx
+                                    accumulatedY += dy
+                                    if (!dragging && accumulatedX * accumulatedX + accumulatedY * accumulatedY > viewConfiguration.touchSlop * viewConfiguration.touchSlop) {
+                                        dragging = true
+                                        client.mouseMove(accumulatedX, accumulatedY)
+                                        accumulatedX = 0f
+                                        accumulatedY = 0f
+                                    } else if (dragging && (dx != 0f || dy != 0f)) {
+                                        client.mouseMove(dx, dy)
+                                    }
+                                    if (dragging) change.consume()
+                                    previous = change.position
+                                    if (!change.pressed) {
+                                        if (!dragging) {
+                                            val heldMs = change.uptimeMillis - down.uptimeMillis
+                                            client.click(if (heldMs >= viewConfiguration.longPressTimeoutMillis) "right" else "left")
+                                        }
+                                        break
+                                    }
+                                }
                             }
-                        }
-                        .pointerInput(client) {
-                            detectTapGestures(
-                                onTap = { client.click("left") },
-                                onDoubleTap = { client.click("left") },
-                                onLongPress = { client.click("right") }
-                            )
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -462,76 +719,125 @@ private fun MouseAction(text: String, modifier: Modifier = Modifier, selected: B
 
 @Composable
 private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("ANALOG STICKS", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    StickControl("LEFT STICK", "left", client)
-                    StickControl("RIGHT STICK", "right", client)
+    DisposableEffect(client) { onDispose { client.resetGamepad() } }
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("phone-controller", android.content.Context.MODE_PRIVATE) }
+    val restoredPositions = remember {
+        runCatching {
+            val saved = JSONObject(preferences.getString("pad-layout", "{}") ?: "{}")
+            buildMap {
+                saved.keys().forEach { name ->
+                    val item = saved.optJSONObject(name) ?: return@forEach
+                    val x = item.optDouble("x", Double.NaN).toFloat()
+                    val y = item.optDouble("y", Double.NaN).toFloat()
+                    if (x.isFinite() && y.isFinite() && x in .04f.. .96f && y in .12f.. .88f) put(name, Offset(x, y))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GamepadButton("L3", Modifier.weight(1f), "LeftStick", client)
-                    GamepadButton("R3", Modifier.weight(1f), "RightStick", client)
-                    GamepadButton("VIEW", Modifier.weight(1.2f), "Back", client)
-                    GamepadButton("MENU", Modifier.weight(1.2f), "Start", client)
+            }
+        }.getOrDefault(emptyMap())
+    }
+    var positions by remember { mutableStateOf(PadDefaultPositions + restoredPositions) }
+    val supportedMappings = remember { PadMappingChoices.toSet() }
+    var mappings by remember {
+        mutableStateOf(runCatching {
+            val saved = JSONObject(preferences.getString("pad-mappings", "{}") ?: "{}")
+            buildMap { saved.keys().forEach { name -> val target = saved.optString(name); if (name in setOf("A", "B", "X", "Y") && target in supportedMappings) put(name, target) } }
+        }.getOrDefault(emptyMap()))
+    }
+    var editing by remember { mutableStateOf(false) }
+    var scale by remember { mutableFloatStateOf(preferences.getFloat("pad-scale", 1f).coerceIn(.75f, 1.25f)) }
+    val savePositions = {
+        val data = JSONObject()
+        positions.forEach { (name, point) -> data.put(name, JSONObject().put("x", point.x).put("y", point.y)) }
+        preferences.edit().putString("pad-layout", data.toString()).apply()
+    }
+    val saveMappings = {
+        val data = JSONObject()
+        mappings.forEach { (name, target) -> data.put(name, target) }
+        preferences.edit().putString("pad-mappings", data.toString()).apply()
+    }
+    val editor = PadLayoutEditor(
+        positions = positions,
+        editing = editing,
+        scale = scale,
+        move = { name, x, y ->
+            val nextX = x.coerceIn(.04f, .96f)
+            val nextY = y.coerceIn(.12f, .88f)
+            val collidesWithButton = positions.any { (other, point) ->
+                other != name && kotlin.math.sqrt(((nextX - point.x) * 1.55f).let { it * it } + (nextY - point.y) * (nextY - point.y)) < .18f
+            }
+            val collidesWithStick = listOf(Offset(.38f, .82f), Offset(.62f, .82f)).any { point ->
+                kotlin.math.sqrt(((nextX - point.x) * 1.55f).let { it * it } + (nextY - point.y) * (nextY - point.y)) < .21f
+            }
+            if (!collidesWithButton && !collidesWithStick) positions = positions + (name to Offset(nextX, nextY))
+        },
+        save = savePositions
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { editing = !editing; if (!editing) savePositions() }, colors = ButtonDefaults.buttonColors(containerColor = if (editing) Mint else PanelRaised, contentColor = if (editing) Ink else PrimaryText)) {
+                Text(if (editing) "Done editing" else "Edit layout", fontWeight = FontWeight.SemiBold)
+            }
+            TextButton(onClick = {
+                positions = PadDefaultPositions; mappings = emptyMap(); scale = 1f
+                preferences.edit().remove("pad-layout").remove("pad-mappings").putFloat("pad-scale", 1f).apply()
+            }) { Text("Reset", color = MutedText) }
+        }
+        if (editing) {
+            Surface(color = Panel, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp)) {
+                    Text("Drag red controls to move them. Button size", color = MutedText, fontSize = 11.sp)
+                    Slider(value = scale, onValueChange = { scale = it; preferences.edit().putFloat("pad-scale", it).apply() }, valueRange = .75f..1.25f, colors = SliderDefaults.colors(thumbColor = Mint, activeTrackColor = Mint))
+                    Text("FACE BUTTON MAPPINGS", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        listOf("A", "B", "X", "Y").forEach { name ->
+                            MappingSelector(name, mappings[name] ?: name, Modifier.weight(1f)) { target ->
+                                mappings = mappings + (name to target)
+                                saveMappings()
+                            }
+                        }
+                    }
                 }
             }
         }
+        CompositionLocalProvider(LocalPadLayoutEditor provides editor) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().aspectRatio(1.55f).clip(RoundedCornerShape(27.dp))
+                    .background(Color(0xFF18141B)).border(1.dp, Color(0xFF48333A), RoundedCornerShape(27.dp))
+            ) {
+                val width = maxWidth
+                val height = maxHeight
+                Text("L1", Modifier.offset(width * .09f, height * .055f), color = Color(0xFFFFAAA0), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text("R1", Modifier.offset(width * .89f, height * .055f), color = Color(0xFFFFAAA0), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                PadButtonAt(width, height, .18f, .12f, 42.dp, "LB", "LB", client, pill = true)
+                PadButtonAt(width, height, .82f, .12f, 42.dp, "RB", "RB", client, pill = true)
+                PadButtonAt(width, height, .44f, .15f, 36.dp, "VIEW", "Back", client, pill = true)
+                PadButtonAt(width, height, .56f, .15f, 36.dp, "MENU", "Start", client, pill = true)
+                PadButtonAt(width, height, .50f, .34f, 33.dp, "PC", "Guide", client, pill = true)
 
-        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("D-PAD", color = MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Spacer(Modifier.size(43.dp))
-                            GamepadButton("◀", Modifier.size(43.dp), "Left", client)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GamepadButton("▲", Modifier.size(43.dp), "Up", client)
-                            GamepadButton("▼", Modifier.size(43.dp), "Down", client)
-                        }
-                        Column {
-                            Spacer(Modifier.size(43.dp))
-                            GamepadButton("▶", Modifier.size(43.dp), "Right", client)
-                        }
-                    }
-                }
+                PadButtonAt(width, height, .20f, .32f, 37.dp, "▲", "Up", client)
+                PadButtonAt(width, height, .105f, .47f, 37.dp, "◀", "Left", client)
+                PadButtonAt(width, height, .295f, .47f, 37.dp, "▶", "Right", client)
+                PadButtonAt(width, height, .20f, .62f, 37.dp, "▼", "Down", client)
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("FACE BUTTONS", color = MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Spacer(Modifier.size(48.dp))
-                            GamepadButton("X", Modifier.size(48.dp), "X", client)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GamepadButton("Y", Modifier.size(48.dp), "Y", client)
-                            GamepadButton("A", Modifier.size(48.dp), "A", client)
-                        }
-                        Column {
-                            Spacer(Modifier.size(48.dp))
-                            GamepadButton("B", Modifier.size(48.dp), "B", client)
-                        }
-                    }
-                }
+                PadButtonAt(width, height, .80f, .32f, 41.dp, "Y", mappings["Y"] ?: "Y", client, layoutKey = "Y")
+                PadButtonAt(width, height, .705f, .47f, 41.dp, "X", mappings["X"] ?: "X", client, layoutKey = "X")
+                PadButtonAt(width, height, .895f, .47f, 41.dp, "B", mappings["B"] ?: "B", client, layoutKey = "B")
+                PadButtonAt(width, height, .80f, .62f, 41.dp, "A", mappings["A"] ?: "A", client, layoutKey = "A")
+
+                StickControl("L3", "left", client, Modifier.offset(width * .38f - 27.dp, height * .84f - 27.dp), 54.dp)
+                StickControl("R3", "right", client, Modifier.offset(width * .62f - 27.dp, height * .84f - 27.dp), 54.dp)
+                Text("D-PAD", Modifier.offset(width * .13f, height * .76f), color = Color(0xFFB6A7AD), fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
+                Text("ABXY", Modifier.offset(width * .77f, height * .76f), color = Color(0xFFB6A7AD), fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
             }
         }
 
         Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Outline)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TriggerSlider("LEFT TRIGGER · LT", client, left = true)
-                TriggerSlider("RIGHT TRIGGER · RT", client, left = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TriggerSlider("LT · LEFT TRIGGER", client, left = true, modifier = Modifier.weight(1f))
+                    TriggerSlider("RT · RIGHT TRIGGER", client, left = false, modifier = Modifier.weight(1f))
+                }
             }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            GamepadButton("LB", Modifier.weight(1f).height(46.dp), "LB", client)
-            GamepadButton("RB", Modifier.weight(1f).height(46.dp), "RB", client)
-            GamepadButton("GUIDE", Modifier.weight(1.3f).height(46.dp), "Guide", client)
         }
 
         Surface(color = Panel, shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (gamepadAvailable) Outline else Color(0xFF6B5637))) {
@@ -548,12 +854,81 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
 }
 
 @Composable
-private fun StickControl(label: String, side: String, client: PhoneControllerClient) {
+private fun MappingSelector(label: String, value: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = MutedText, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        Box {
+            TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                Text(value, color = PrimaryText, fontSize = 9.sp, maxLines = 1)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                PadMappingChoices.forEach { choice ->
+                    DropdownMenuItem(text = { Text(choice) }, onClick = { onSelect(choice); expanded = false }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PadButtonAt(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, x: Float, y: Float, size: androidx.compose.ui.unit.Dp, label: String, button: String, client: PhoneControllerClient, pill: Boolean = false, layoutKey: String = button) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val editor = LocalPadLayoutEditor.current
+    val position = editor.positions[layoutKey] ?: Offset(x, y)
+    val actualSize = size * editor.scale
+    val widthPx = with(density) { width.toPx() }
+    val heightPx = with(density) { height.toPx() }
+    val actualSizePx = with(density) { actualSize.toPx() }
+    var pressed by remember(button) { mutableStateOf(false) }
+    val shape = if (pill) RoundedCornerShape(14.dp) else CircleShape
+    Box(
+        Modifier.offset(width * position.x - actualSize / 2, height * position.y - actualSize / 2).size(actualSize).clip(shape)
+            .background(if (pressed) Color(0xFFFF746B) else Color(0xFFB72F32))
+            .border(if (editor.editing) 2.dp else 1.5.dp, if (editor.editing) Color(0xFFFFD89D) else if (pressed) Color(0xFFFFC1B9) else Color(0xFFE95A50), shape)
+        .pointerInput(button, layoutKey, editor.editing, widthPx, heightPx) {
+                if (editor.editing) {
+                    var dragX = position.x
+                    var dragY = position.y
+                    val minX = actualSizePx / (2f * widthPx)
+                    val maxX = 1f - minX
+                    val minY = actualSizePx / (2f * heightPx)
+                    val maxY = 1f - minY
+                    detectDragGestures(
+                        onDragEnd = editor.save,
+                        onDragCancel = editor.save
+                    ) { change, drag ->
+                        change.consume()
+                        dragX = (dragX + drag.x / widthPx).coerceIn(minX, maxX)
+                        dragY = (dragY + drag.y / heightPx).coerceIn(minY, maxY)
+                        editor.move(layoutKey, dragX, dragY)
+                    }
+                } else {
+                    detectTapGestures(onPress = {
+                        pressed = true
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        client.padButton(button, true)
+                        try { tryAwaitRelease() } finally {
+                            pressed = false
+                            client.padButton(button, false)
+                        }
+                    })
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = if (label.length > 3) 7.sp else 12.sp, fontWeight = FontWeight.Black, letterSpacing = .3.sp)
+    }
+}
+
+@Composable
+private fun StickControl(label: String, side: String, client: PhoneControllerClient, modifier: Modifier = Modifier, diameter: androidx.compose.ui.unit.Dp = 132.dp) {
     var axis by remember(side) { mutableStateOf(Offset.Zero) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(132.dp).clip(CircleShape).background(PanelRaised)
-                .border(1.dp, Outline, CircleShape)
+            Modifier.size(diameter).clip(CircleShape).background(Color(0xFF29242B))
+                .border(1.dp, Color(0xFF514149), CircleShape)
                 .pointerInput(side) {
                     fun moveTo(point: Offset) {
                         val radius = minOf(size.width, size.height) * .34f
@@ -574,39 +949,22 @@ private fun StickControl(label: String, side: String, client: PhoneControllerCli
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2, size.height / 2)
-                drawCircle(Color(0xFF253548), size.minDimension * .40f, center)
-                drawCircle(Outline, size.minDimension * .40f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                drawCircle(Color(0xFF3A3239), size.minDimension * .40f, center)
+                drawCircle(Color(0xFF6B5055), size.minDimension * .40f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
                 val knob = Offset(center.x + axis.x * size.width * .28f, center.y - axis.y * size.height * .28f)
-                drawCircle(Mint, size.minDimension * .18f, knob)
-                drawCircle(Color(0xFF385044), size.minDimension * .12f, knob)
+                drawCircle(Color(0xFFBD3435), size.minDimension * .34f, knob)
+                drawCircle(Color(0xFFF16C62), size.minDimension * .25f, knob)
+                drawCircle(Color(0xFF8B2429), size.minDimension * .18f, knob)
             }
         }
-        Text(label, color = MutedText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(label, color = Color(0xFFB6A7AD), fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun GamepadButton(label: String, modifier: Modifier, button: String, client: PhoneControllerClient) {
-    val haptics = LocalHapticFeedback.current
-    Box(
-        modifier.clip(RoundedCornerShape(13.dp)).background(PanelRaised).border(1.dp, Outline, RoundedCornerShape(13.dp))
-            .pointerInput(button) {
-                detectTapGestures(onPress = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    client.padButton(button, true)
-                    try { tryAwaitRelease() } finally { client.padButton(button, false) }
-                })
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = PrimaryText, fontSize = if (label.length > 3) 9.sp else 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
-    }
-}
-
-@Composable
-private fun TriggerSlider(label: String, client: PhoneControllerClient, left: Boolean) {
+private fun TriggerSlider(label: String, client: PhoneControllerClient, left: Boolean, modifier: Modifier = Modifier) {
     var value by remember { mutableFloatStateOf(0f) }
-    Column {
+    Column(modifier) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, color = MutedText, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
             Text("${(value * 100).roundToInt()}%", color = PrimaryText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)

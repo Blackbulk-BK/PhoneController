@@ -1,78 +1,89 @@
 # Phone Controller
 
-Use an Android phone as a local keyboard, mouse, and virtual gamepad for a Windows PC. The phone and PC connect directly over the same private Wi-Fi. No account, cloud service, or relay is used.
+Phone Controller is a Windows desktop host and Android remote control app for keyboard, mouse, and virtual gamepad input over a local network. The desktop app also includes real Android screen mirroring through ADB and scrcpy.
 
-## Get the apps
+## Download and install
 
-- **Android APK:** download `PhoneController.apk` from the [GitHub Releases page](https://github.com/Blackbulk-BK/PhoneController/releases).
-- **Windows desktop app:** download the `PhoneController-Windows.zip` release asset, extract it, then open `Phone Controller.exe`.
-- **Source and install instructions:** this repository contains the Kotlin phone app, the C# desktop host, and the React/TypeScript browser controller.
+- **Android APK:** download `PhoneController.apk` from [GitHub Releases](https://github.com/Blackbulk-BK/PhoneController/releases). On Android, open the downloaded APK and approve the install prompt.
+- **Windows app:** download `PhoneController-Windows.zip`, extract it, and open `Phone Controller.exe`.
+- **Source builds:** see [Build from source](#build-from-source).
 
-On Android, open the downloaded APK from **Downloads** and tap **Install**. If Android asks, allow the browser or file manager you used to install this APK. On Windows, extract the ZIP first and run `Phone Controller.exe` from the extracted folder.
+GitHub Actions produces both release files. Each Android APK is debug signed by CI; Android may ask you to uninstall a debug APK built by an earlier CI run before installing a newer one. That removes that app's local preferences.
 
-If you already installed an older debug APK, Android may require uninstalling it before installing a newly downloaded APK because GitHub Actions creates a fresh debug signing key for each run. This removes that older app's saved data.
+## Pair the phone and PC
 
-## Connect the phone
+1. Put the Windows PC and phone on the same private Wi-Fi network.
+2. Open Phone Controller on Windows. It shows a six-digit PIN and a TLS verification code.
+3. Open the Android app. It requests nearby-device permission and scans for Phone Controller PCs. Choose your PC.
+4. Compare the eight-character TLS verification code shown on both devices, check the confirmation box, then enter the PIN.
+5. Read the device name and model in the Windows approval prompt. Choose **Yes** only for your phone.
+6. Choose Keyboard, Mouse, or Gamepad. Use **Disconnect from PC** when you finish.
 
-1. Connect the PC and Redmi 12C to the same private Wi-Fi network.
-2. Open **Phone Controller** on Windows. Leave the app open; its pairing PIN is shown in the window.
-3. Open the Android app and tap **Scan**. Choose the matching PC from the list. The address is filled in automatically.
-4. Enter the six-digit PIN and tap **Connect to PC**.
-5. Approve the request in the Windows app. The connected phone appears in the desktop window.
-6. Select Keyboard, Mouse, or Gamepad in the phone app. Tap **Disconnect from PC** when finished.
+The IP address is normally discovered automatically. If local discovery is blocked by the router, enter the PC address and paste the SHA-256 TLS pin from the desktop app. The app does not ask users to configure a port.
 
-The IP address is optional. If automatic scanning cannot find the PC, copy its Wi-Fi address from the Windows app and enter it in the phone app. The app does not ask you to enter a network port.
+Pairing PINs expire after five minutes, lock out an IP after five incorrect attempts for five minutes, and are consumed after an approval. Every new connection requires desktop approval. The desktop can end an active session with **Disconnect phone**. It does not keep a trusted-device list.
 
-The desktop PIN remains active until you choose **Generate new PIN** or close the desktop app. The PC asks you to approve each connection.
+## Use the controls
 
-## Quick example
+- **Keyboard:** QWERTY, number row, Shift, Ctrl, Alt, space, navigation keys, function keys, and a symbols layer for punctuation. Shifted labels are shown on the key caps.
+- **Mouse:** move on the touchpad, tap for left click, hold for right click, use the click buttons, scroll controls, and click-and-drag.
+- **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, triggers, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to drag buttons, resize controls, remap the face buttons, save the arrangement, or reset it.
+- **Appearance:** open the gear menu for system/light/dark themes, accent color, font family, and text size. These preferences are saved on the phone.
 
-1. Open Notepad on the PC and leave the cursor in its blank document.
-2. Pair the phone using the steps above and approve it on the PC.
-3. Choose **Keyboard** on the phone and tap keys; the characters should appear in Notepad. Use **Mouse** to move the pointer and click, or open a game that accepts an Xbox 360 controller and choose **Gamepad**.
-4. Disconnect from the phone app when finished.
+Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-privilege applications. Virtual Xbox gamepad output needs the ViGEmBus driver. The ViGEmBus project is archived, so this optional driver is not installed or maintained by Phone Controller. If the driver is unavailable, keyboard and mouse remain usable.
 
-## Controls
+## Mirror the Android screen
 
-- **Keyboard:** number and QWERTY rows, Tab, Shift, Ctrl, Alt, Space, Enter, Backspace, arrow keys, navigation keys, and F1–F12. Tap Shift, Ctrl, or Alt to hold it for a shortcut; tap again to release it.
-- **Mouse:** drag on the touchpad area to move the pointer; tap for left click; long-press for right click; use the buttons for middle click, scrolling, and click-and-drag.
-- **Gamepad:** left and right analog sticks, L3/R3, LT/RT triggers, LB/RB shoulders, D-pad, A/B/X/Y, View, Menu, and Guide.
+The Windows **Phone Screen** tab runs the official ADB and scrcpy tools; the Android phone's actual screen is displayed and controllable. Install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) and [scrcpy](https://github.com/Genymobile/scrcpy/releases), then use **Scan devices**.
 
-Keyboard and mouse use the Windows `SendInput` API. They cannot send input into an application running at a higher Windows privilege level than Phone Controller. A virtual Xbox 360 gamepad requires the ViGEmBus driver on Windows; install that driver before pairing if you need gamepad output. Without it, keyboard and mouse still work.
+For USB, enable Developer options and USB debugging, connect with a data-capable cable, unlock the phone, and accept the USB debugging prompt. Select the authorized device and press **Start mirroring**. For wireless ADB on supported Android versions, use the pairing address and code from Android's **Wireless debugging** settings, then connect using the separate IP and port shown there. These are Android debugging details; the Phone Controller input-pairing flow itself does not expose a port field.
+
+**Open separate** and **Return here** move the same scrcpy window between the desktop panel and a separate window. **Fullscreen** expands that same window and returns to its previous view mode. These controls do not launch a second mirror session. scrcpy supports mouse and keyboard control for authorized ADB devices. Disable USB debugging when finished. Android setting names vary by version and manufacturer.
 
 ## Build from source
 
 ### Windows desktop
 
-1. Install the .NET 8 SDK.
-2. In `apps/web`, run `npm install` and `npm run build` to build the browser assets used by the desktop host.
-3. From the repository root, run:
+1. Install the .NET 8 SDK and Node.js 22 or later.
+2. Run `npm ci` and `npm run build` in `apps/web`.
+3. From the repository root, publish the desktop app:
 
    ```powershell
    dotnet publish apps/desktop/PhoneController.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/PhoneController
    ```
 
-4. Open `artifacts/PhoneController/Phone Controller.exe`.
+4. Run `artifacts/PhoneController/Phone Controller.exe`.
+
+ADB and scrcpy are detected from the app directory, Android SDK environment paths, or `PATH`. They are not bundled in the release ZIP.
 
 ### Android APK
 
 1. Install Android Studio with Android SDK 35 and JDK 17.
-2. Open `apps/android` in Android Studio and allow Gradle to sync.
-3. Build the `app` debug configuration. The APK is written to `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
+2. Open `apps/android` in Android Studio and sync Gradle.
+3. Build the `app` debug configuration. The APK is at `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions builds the web assets, Android APK, and Windows self-contained app for every push. The APK and desktop zip are also attached to the latest GitHub Release.
+GitHub Actions builds the React/TypeScript web interface, Android APK, and Windows desktop ZIP on pushes. Tags beginning with `v` publish the APK and Windows ZIP to GitHub Releases.
 
-## Security and network notes
+This repository is distributed under the MIT License. External tools and drivers, including ADB, scrcpy, and ViGEmBus, remain under their own licenses.
 
-- Only pair on a trusted, private Wi-Fi network. The prototype uses an unencrypted local WebSocket connection; do not expose the host to the internet or use it on public Wi-Fi.
-- Windows Firewall may ask whether Phone Controller can communicate on a network. Allow it only on private networks so the phone can reach the PC.
-- Device discovery uses DNS-SD/mDNS. If a router blocks multicast discovery, enter the PC's local IP address in the phone app instead.
-- The service's network port is fixed internally and hidden from the app interface.
+## Network and security
+
+- Android discovery uses Android NSD/DNS-SD and requests the nearby-device permission where the OS requires it. Older Android versions also use a short-lived Wi-Fi multicast lock while scanning.
+- The desktop advertises a self-signed TLS certificate fingerprint with its DNS-SD service. The Android client pins that certificate and asks the user to compare the short verification code before sending a PIN. Manual-IP connections require pasting the full fingerprint.
+- The desktop verifies PINs in constant time, expires them, rate-limits incorrect attempts, and requires local approval before input is enabled. Disconnecting ends the session; a new session needs a new approval.
+- This release does not implement mutual-TLS client certificates or persistent device identities. Use a private network, and do not expose the desktop listener to the public internet.
+- Windows Firewall may ask about network access. Allow Phone Controller only on private networks you trust. Wi-Fi client isolation can block discovery and direct connections.
+- The browser controller is served by the desktop host over HTTPS. A browser may warn about the self-signed certificate; for the pin-checked mobile workflow, use the Android app.
 
 ## Project map
 
-- `apps/android` — Kotlin and Jetpack Compose Android app, OkHttp WebSocket client, Android NSD discovery
-- `apps/desktop` — C# WinForms host, ASP.NET Core WebSocket server, SendInput, ViGEm gamepad output
-- `apps/web` — React, TypeScript, and CSS browser controller
-- `protocol/messages.json` — shared version 2 message contract
-- `.github/workflows/build.yml` — Android, Windows, and web builds
+- `apps/android` — Kotlin, Jetpack Compose, OkHttp WebSocket client, Android NSD, local preferences.
+- `apps/desktop` — C# WinForms host, ASP.NET Core HTTPS/WebSockets, SendInput, ViGEm gamepad output, ADB/scrcpy mirror host.
+- `apps/web` — React, TypeScript, and CSS browser controller.
+- `protocol/messages.json` — shared JSON message contract.
+- `docs/` — connection and troubleshooting guides.
+- `.github/workflows/build.yml` — Android, Windows, web, and release builds.
+
+## Known validation limits
+
+The desktop and web targets can be built on Windows. The Android target is built by GitHub Actions. A Redmi 12C, ADB, scrcpy, and a ViGEmBus-backed virtual gamepad were not attached for this code change, so physical-device discovery, actual mirroring, and live input need a device-side check after installation.

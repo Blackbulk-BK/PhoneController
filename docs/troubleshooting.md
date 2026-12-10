@@ -1,0 +1,48 @@
+# Troubleshooting
+
+## The phone cannot find the PC
+
+- Keep both devices on the same private Wi-Fi. Guest networks and router client-isolation settings often block local device traffic.
+- On Android, allow Nearby devices permission. Tap **Scan** again after granting it.
+- Allow Phone Controller through Windows Firewall on private networks only.
+- If discovery still fails, use the desktop's PC IP and TLS fingerprint in the Android app. The app does not expose a port field.
+- Some older Android versions need Wi-Fi multicast reception for DNS-SD. The app requests it during its eight-second scan.
+
+## The PIN is rejected or expired
+
+- Read the currently shown PIN from the desktop. It expires after five minutes and changes after a successful pairing.
+- After five incorrect attempts from one source IP, wait five minutes or generate a new PIN on the desktop.
+- A phone that has disconnected must be approved again. The desktop does not remember paired devices.
+
+## TLS verification fails
+
+- Run a new scan and select the current PC entry; its certificate changes when the desktop app restarts.
+- Compare the eight-character code on both devices. Do not continue if it differs.
+- For a manual address, copy the full SHA-256 fingerprint from the desktop. Remove any stale fingerprint from a previous run.
+- Do not disable certificate checking or switch the controller back to unencrypted WebSockets.
+
+## Keyboard or mouse input is ignored
+
+- Keep the desktop host running and check that the connected phone name appears in the desktop window.
+- Windows blocks `SendInput` from controlling programs running at a higher privilege level. Run Phone Controller at the same privilege level as the target app.
+- On the phone, check that the touchpad recognizes taps and movement. Disconnect and reconnect to release all held keys and mouse buttons.
+
+## Gamepad is unavailable
+
+- The optional ViGEmBus driver must already be installed and working. Press **Retry** in the desktop dashboard after driver installation or restart.
+- ViGEmBus has been archived by its maintainer and is no longer actively maintained. The project does not install the driver automatically. Keyboard and mouse do not depend on it.
+- In the phone gamepad, use **Edit layout** to reposition or resize controls. **Reset** restores the default positions and scale.
+
+## ADB does not list the phone
+
+- Install Android Platform Tools and confirm that `adb.exe` is on `PATH` or under `ANDROID_SDK_ROOT` / `ANDROID_HOME`.
+- Use a USB cable that supports data, unlock the phone, enable USB debugging, and accept the PC authorization dialog.
+- In Android Wireless debugging, pair first using the pairing endpoint and pairing code; then connect separately using the connection endpoint.
+- The desktop **Phone Screen** status reports missing ADB/scrcpy tools, unauthorized devices, and failed commands.
+
+## scrcpy does not start or the mirror disappears
+
+- Install a Windows build from the official scrcpy release page. Keep `scrcpy.exe` with its supporting files, or add it to `PATH`.
+- Start the mirror only after ADB reports the device state as `device` (not `unauthorized` or `offline`).
+- The app reparents scrcpy's existing window for integrated/separate viewing. If Windows or a device driver closes that window, stop the session and start it again.
+- USB or wireless debugging must remain enabled while mirroring. Disconnect from the desktop tab to stop the scrcpy process.

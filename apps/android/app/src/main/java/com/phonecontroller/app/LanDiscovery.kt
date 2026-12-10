@@ -3,11 +3,12 @@ package com.phonecontroller.app
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import java.util.ArrayDeque
 
-data class DiscoveredPc(val name: String, val address: String, val port: Int) {
+data class DiscoveredPc(val name: String, val address: String, val port: Int, val tlsFingerprint: String) {
     val id: String get() = "$address:$port"
 }
 
@@ -24,6 +25,8 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
     }
 
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val multicastLock = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+        .createMulticastLock("PhoneController.NSD").apply { setReferenceCounted(false) }
     private val main = Handler(Looper.getMainLooper())
     private val devices = linkedMapOf<String, DiscoveredPc>()
     private val pending = ArrayDeque<NsdServiceInfo>()
@@ -44,6 +47,7 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
         scheduled.clear()
         isResolving = false
         isScanning = true
+        try { if (!multicastLock.isHeld) multicastLock.acquire() } catch (_: SecurityException) { }
         publish("Looking for Phone Controller PCs on this Wi-Fi…")
 
         val listener = object : NsdManager.DiscoveryListener {
@@ -75,6 +79,7 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
                 main.post {
                     if (scanId != generation) return@post
                     isScanning = false
+                    releaseMulticastLock()
                     discoveryListener = null
                     publish("Scan could not start. Check Wi-Fi, or enter the PC IP manually.")
                 }
@@ -94,6 +99,7 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
                 if (scanId == generation && isScanning) {
                     stopDiscovery(update = false)
                     isScanning = false
+                    releaseMulticastLock()
                     val status = if (devices.isEmpty()) "No PC found. Check Wi-Fi or enter its IP manually."
                     else "Found ${devices.size} PC${if (devices.size == 1) "" else "s"} · select one to connect"
                     publish(status)
@@ -102,10 +108,12 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
         } catch (ex: SecurityException) {
             isScanning = false
             discoveryListener = null
+            releaseMulticastLock()
             publish("Local network scan was blocked. Check Wi-Fi permissions or enter the PC IP.")
         } catch (ex: IllegalArgumentException) {
             isScanning = false
             discoveryListener = null
+            releaseMulticastLock()
             publish("Phone network scan could not start. Try again or enter the PC IP.")
         }
     }
@@ -137,10 +145,12 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
                         val address = serviceInfo.host?.hostAddress?.substringBefore('%')
                         val port = serviceInfo.port
                         if (!address.isNullOrBlank() && port in 1..65535) {
+                            val fingerprint = serviceInfo.getAttribute("fp")?.toString(Charsets.UTF_8)?.uppercase().orEmpty()
                             val pc = DiscoveredPc(
                                 serviceInfo.serviceName?.ifBlank { "Phone Controller PC" } ?: "Phone Controller PC",
                                 address,
-                                port
+                                port,
+                                fingerprint
                             )
                             devices[pc.id] = pc
                             publish("Found ${devices.size} PC${if (devices.size == 1) "" else "s"} · select one to connect")
@@ -176,7 +186,12 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
             try { manager.stopServiceDiscovery(listener) } catch (_: IllegalArgumentException) { }
             catch (_: SecurityException) { }
         }
+        releaseMulticastLock()
         if (update) publish(if (devices.isEmpty()) "Scan stopped" else "Select a PC to connect")
+    }
+
+    private fun releaseMulticastLock() {
+        try { if (multicastLock.isHeld) multicastLock.release() } catch (_: RuntimeException) { }
     }
 
     private fun publish(message: String) {

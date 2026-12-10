@@ -1,28 +1,23 @@
-# Phone Controller
+# Phone Controller project status
 
-## Current architecture
+## Current implementation
 
-- Android controller: Kotlin, Jetpack Compose, OkHttp WebSockets, Android NSD discovery.
-- Windows desktop host: C# / .NET 8 WinForms, ASP.NET Core WebSockets, SendInput, and DNS-SD discovery.
-- Browser controller: React, TypeScript, and CSS, served by the Windows host.
-- Shared versioned JSON protocol: `protocol/messages.json`.
+- Windows desktop host and Android controller app with keyboard, mouse, and virtual Xbox gamepad controls.
+- Phone PIN pairing with short expiration, attempt throttling, pinned TLS, short verification code, and desktop approval for each session.
+- Android DNS-SD discovery of compatible Phone Controller hosts.
+- Windows ADB device/service scanning and actual scrcpy screen mirroring over authorized USB or wireless ADB.
+- Integrated and separate mirror views reuse one scrcpy process/window.
+- Android theme, accent, font, text-size, and saved gamepad layout customization.
+- Build and install instructions in `README.md`; detailed pairing steps in `docs/connection-guide.md`; troubleshooting in `docs/troubleshooting.md`.
 
-## Implemented
+## Confirmed crash finding
 
-- Six-digit PIN pairing with a confirmation prompt on the PC.
-- LAN device discovery in the desktop and Android apps; the phone also accepts a manually entered PC address.
-- Keyboard, mouse/touchpad, and gamepad controls in the mobile and browser apps.
-- Mouse click/drag/scroll, keyboard key release on disconnect, gamepad button/stick/trigger messages, and reconnect/error states.
-- A fixed internal host endpoint. The apps do not ask users to configure a port.
-- GitHub Actions builds for web, Android APK, and self-contained Windows desktop app; tagged releases attach APK and Windows ZIP.
+Windows Error Reporting contained a prior unhandled port-bind exception when two desktop instances started together. The new desktop process uses a single-instance mutex and handles host startup failures. No available event-log record tied the mouse/gamepad report to a specific native input exception; those paths now validate input and contain driver failures.
 
-## Build and install
+## Device validation still needed
 
-See [README.md](README.md) for Android installation, Windows desktop setup, pairing, controls, release downloads, and troubleshooting.
+- Install the current APK on the Redmi 12C and verify Nearby devices permission, discovery, PIN expiry, TLS code confirmation, and keyboard/mouse/gamepad input.
+- Install Android Platform Tools and scrcpy on Windows, authorize the phone over USB, and verify mirroring and same-session window switching.
+- Verify the optional ViGEmBus driver installation on Windows if virtual Xbox input is needed.
 
-## Remaining device-specific checks
-
-- Verify discovery and input on a real Redmi 12C and Windows PC over the same Wi-Fi network.
-- Virtual gamepad input requires the separate ViGEmBus driver; keyboard and mouse controls work without it.
-- Windows Firewall must allow the desktop host on a trusted private network for phone-to-PC connections.
-- Connections use local unencrypted WebSockets and should stay on a trusted network.
+See `TECHNICAL_DOCUMENTATION.md` for component boundaries, security details, limitations, and build validation.

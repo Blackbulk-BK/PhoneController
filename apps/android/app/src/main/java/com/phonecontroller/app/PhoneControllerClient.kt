@@ -13,8 +13,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.ssl.SSLException
 
 private const val DEFAULT_PORT = 8765
 
@@ -33,13 +40,8 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0)
     private val lock = Any()
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
-
     @Volatile private var socket: WebSocket? = null
+    @Volatile private var activeHttp: OkHttpClient? = null
     @Volatile private var state = ConnectionState()
     private val heldPadButtons = linkedSetOf<String>()
     private var leftX = 0f
@@ -48,11 +50,37 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     private var rightY = 0f
     private var leftTrigger = 0f
     private var rightTrigger = 0f
+    private var pendingMouseX = 0f
+    private var pendingMouseY = 0f
+    private var mouseFlushScheduled = false
+    private var padFlushScheduled = false
+    private val mouseFlush = Runnable {
+        val (dx, dy) = synchronized(lock) {
+            mouseFlushScheduled = false
+            val delta = pendingMouseX to pendingMouseY
+            pendingMouseX = 0f
+            pendingMouseY = 0f
+            delta
+        }
+        if (dx != 0f || dy != 0f) send(JSONObject().put("type", "mouse").put("action", "move").put("dx", dx).put("dy", dy))
+    }
+    private val padFlush = Runnable {
+        synchronized(lock) {
+            padFlushScheduled = false
+            sendPadNowLocked()
+        }
+    }
 
-    fun connect(address: String, discoveredPort: Int?, pin: String) {
+    fun connect(address: String, discoveredPort: Int?, pin: String, tlsFingerprint: String) {
         val cleanPin = pin.trim()
         if (!cleanPin.matches(Regex("[0-9]{6}"))) {
             publish(ConnectionState(ConnectionPhase.ERROR, "Enter the six-digit PIN shown on the PC"))
+            return
+        }
+
+        val expectedFingerprint = tlsFingerprint.filter(Char::isLetterOrDigit).uppercase()
+        if (!expectedFingerprint.matches(Regex("[A-F0-9]{64}"))) {
+            publish(ConnectionState(ConnectionPhase.ERROR, "Scan to get this PC's TLS pin, or copy its SHA-256 pin from the desktop when entering an IP manually."))
             return
         }
 
@@ -67,13 +95,17 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         synchronized(lock) {
             socket?.cancel()
             socket = null
+            shutdownHttpClient(activeHttp)
+            activeHttp = null
             heldPadButtons.clear()
             resetPad()
         }
         publishFor(attempt, ConnectionState(ConnectionPhase.CONNECTING, "Connecting to the PC…"))
 
         try {
-            val created = http.newWebSocket(request, listener(attempt, cleanPin))
+            val pinned = pinnedClient(expectedFingerprint)
+            synchronized(lock) { if (generation.get() == attempt) activeHttp = pinned }
+            val created = pinned.newWebSocket(request, listener(attempt, cleanPin))
             synchronized(lock) {
                 if (generation.get() == attempt) socket = created else created.cancel()
             }
@@ -88,7 +120,12 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
                 webSocket.cancel()
                 return
             }
-            if (!webSocket.send(JSONObject().put("type", "pair").put("code", pin).toString())) {
+            val pairRequest = JSONObject()
+                .put("type", "pair")
+                .put("code", pin)
+                .put("deviceName", android.os.Build.MODEL ?: "Android phone")
+                .put("deviceModel", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+            if (!webSocket.send(pairRequest.toString())) {
                 publishFor(attempt, ConnectionState(ConnectionPhase.ERROR, "Could not send the PIN. Tap connect to try again."))
                 webSocket.cancel()
                 return
@@ -137,6 +174,7 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
             val message = when (t) {
                 is UnknownHostException -> "PC address not found. Scan again or check the IP."
                 is SocketTimeoutException -> "The PC did not answer. Check Wi-Fi and try again."
+                is SSLException -> "TLS verification failed. Rescan and compare the desktop verification code before reconnecting."
                 else -> "Could not connect. Keep both devices on the same Wi-Fi and check the PC app."
             }
             publishFor(attempt, ConnectionState(ConnectionPhase.ERROR, message))
@@ -150,9 +188,10 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
 
         val normalized = when {
             value.startsWith("wss://", ignoreCase = true) -> "https://${value.substringAfter("://")}"
-            value.startsWith("ws://", ignoreCase = true) -> "http://${value.substringAfter("://")}"
-            value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true) -> value
-            else -> "http://$value"
+            value.startsWith("ws://", ignoreCase = true) -> "https://${value.substringAfter("://")}"
+            value.startsWith("https://", ignoreCase = true) -> value
+            value.startsWith("http://", ignoreCase = true) -> "https://${value.substringAfter("://")}"
+            else -> "https://$value"
         }
         val parsed = normalized.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Enter a valid PC IP address, such as 192.168.1.20")
@@ -168,6 +207,31 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
             .encodedPath("/ws")
             .query(null)
             .fragment(null)
+            .build()
+    }
+
+    private fun pinnedClient(expectedFingerprint: String): OkHttpClient {
+        fun fingerprint(certificate: X509Certificate): String = MessageDigest.getInstance("SHA-256")
+            .digest(certificate.encoded).joinToString("") { "%02X".format(it) }
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                val certificate = chain?.firstOrNull() ?: throw CertificateException("The desktop sent no certificate")
+                if (fingerprint(certificate) != expectedFingerprint) throw CertificateException("The desktop TLS fingerprint does not match discovery")
+            }
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf(trustManager), SecureRandom())
+        return OkHttpClient.Builder()
+            .sslSocketFactory(sslContext.socketFactory, trustManager)
+            .hostnameVerifier { _, session ->
+                val certificate = session.peerCertificates.firstOrNull() as? X509Certificate
+                certificate != null && fingerprint(certificate) == expectedFingerprint
+            }
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(20, TimeUnit.SECONDS)
             .build()
     }
 
@@ -198,7 +262,19 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     }
 
     private fun send(message: JSONObject) {
-        if (state.connected) socket?.send(message.toString())
+        if (!state.connected) return
+        val active = socket ?: return
+        val accepted = try { active.send(message.toString()) } catch (_: Exception) { false }
+        if (!accepted) {
+            active.cancel()
+            synchronized(lock) { if (socket === active) socket = null }
+            publishFor(generation.get(), ConnectionState(ConnectionPhase.ERROR, "The connection stopped accepting input. Reconnect to continue."))
+        }
+    }
+
+    fun typeText(value: String) {
+        if (value.isEmpty()) return
+        send(JSONObject().put("type", "text").put("value", value.take(64)))
     }
 
     fun pressKey(key: String, modifiers: Set<String> = emptySet()) {
@@ -215,8 +291,15 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         send(JSONObject().put("type", "key").put("action", action).put("key", key))
 
     fun mouseMove(dx: Float, dy: Float) {
-        if (kotlin.math.abs(dx) < 0.08f && kotlin.math.abs(dy) < 0.08f) return
-        send(JSONObject().put("type", "mouse").put("action", "move").put("dx", dx).put("dy", dy))
+        if (!dx.isFinite() || !dy.isFinite() || (kotlin.math.abs(dx) < 0.08f && kotlin.math.abs(dy) < 0.08f)) return
+        synchronized(lock) {
+            pendingMouseX = (pendingMouseX + dx).coerceIn(-900f, 900f)
+            pendingMouseY = (pendingMouseY + dy).coerceIn(-900f, 900f)
+            if (!mouseFlushScheduled) {
+                mouseFlushScheduled = true
+                main.postDelayed(mouseFlush, 16)
+            }
+        }
     }
 
     fun click(button: String) =
@@ -231,7 +314,7 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     fun padButton(button: String, down: Boolean) {
         synchronized(lock) {
             if (down) heldPadButtons.add(button) else heldPadButtons.remove(button)
-            sendPadLocked()
+            schedulePadLocked()
         }
     }
 
@@ -244,7 +327,7 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
                 rightX = x.coerceIn(-1f, 1f)
                 rightY = y.coerceIn(-1f, 1f)
             }
-            sendPadLocked()
+            schedulePadLocked()
         }
     }
 
@@ -252,11 +335,27 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         synchronized(lock) {
             leftTrigger = left.coerceIn(0f, 1f)
             rightTrigger = right.coerceIn(0f, 1f)
-            sendPadLocked()
+            schedulePadLocked()
         }
     }
 
-    private fun sendPadLocked() {
+    private fun schedulePadLocked() {
+        if (padFlushScheduled) return
+        padFlushScheduled = true
+        main.postDelayed(padFlush, 16)
+    }
+
+    fun resetGamepad() {
+        synchronized(lock) {
+            heldPadButtons.clear()
+            resetPad()
+            if (padFlushScheduled) main.removeCallbacks(padFlush)
+            padFlushScheduled = false
+            sendPadNowLocked()
+        }
+    }
+
+    private fun sendPadNowLocked() {
         val buttons = JSONArray()
         heldPadButtons.forEach(buttons::put)
         send(
@@ -284,11 +383,29 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     fun disconnect() {
         generation.incrementAndGet()
         synchronized(lock) {
-            socket?.close(1000, "User disconnected")
+            main.removeCallbacks(mouseFlush)
+            main.removeCallbacks(padFlush)
+            mouseFlushScheduled = false
+            padFlushScheduled = false
+            pendingMouseX = 0f
+            pendingMouseY = 0f
+            socket?.cancel()
             socket = null
+            shutdownHttpClient(activeHttp)
+            activeHttp = null
             heldPadButtons.clear()
             resetPad()
         }
         publish(ConnectionState(ConnectionPhase.DISCONNECTED, "Disconnected from the PC"))
+    }
+
+    fun close() {
+        disconnect()
+    }
+
+    private fun shutdownHttpClient(client: OkHttpClient?) {
+        client ?: return
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
     }
 }

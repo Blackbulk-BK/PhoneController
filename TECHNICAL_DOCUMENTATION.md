@@ -1,0 +1,45 @@
+# Technical documentation
+
+## Stack and component boundaries
+
+- Android: Kotlin + Jetpack Compose, Android NSD for discovery, OkHttp WebSockets pinned to the desktop's SHA-256 server-certificate fingerprint, SharedPreferences for appearance and gamepad layout.
+- Desktop: C# / .NET 8 WinForms and Kestrel HTTPS/WebSockets, DNS-SD advertisement, Windows `SendInput`, and optional ViGEm Xbox 360 output.
+- Mirroring: desktop process integration with Android Platform Tools (`adb`) and the official scrcpy executable. ADB handles USB and Android wireless-debugging connections; scrcpy provides actual screen capture and input control.
+- Browser controller: React + TypeScript + CSS, built with Vite and served by the desktop Kestrel host.
+- Message contract: JSON events in `protocol/messages.json`.
+
+No extra language was added solely to increase the stack. Kotlin and C# match the native APIs needed by the phone and Windows host; React and TypeScript remain the existing browser UI.
+
+## Pairing and network security
+
+At each desktop process start, Kestrel creates an in-memory self-signed certificate. The desktop publishes its SHA-256 certificate fingerprint in the Phone Controller DNS-SD TXT record. Android uses that fingerprint as its trust anchor and also checks an eight-character verification code with the user before submitting the PIN. Manual-IP pairing requires the user to paste the desktop fingerprint.
+
+The PIN is generated with a cryptographically secure random number generator, expires after five minutes, is checked in constant time, and is rate-limited to five incorrect attempts per source IP per five-minute lockout. The desktop shows the phone's reported device name/model and source address and requires explicit approval. A successful approval rotates the PIN. The active socket can be aborted from the desktop; a new session needs a new approval.
+
+TLS protects control traffic from passive observation. The current release does not use mutual TLS, persist Android client identities, or maintain a remembered-device revocation list. The per-session PIN and desktop approval identify and authorize each controller session. DNS-SD is local-network discovery and is not a replacement for verifying the short code on both screens. Keep the listener on a private network.
+
+The certificate is generated in memory and changes when the desktop app restarts. Android's scan obtains the current pin automatically. A manual-IP user must copy the current pin each time.
+
+## Input paths and crash findings
+
+Windows Event Log/WER inspection found a confirmed earlier desktop crash: two desktop processes tried to bind the same fixed local listener, and the older host left an unhandled `IOException` / socket error 10048. The event log did not attribute the crash to mouse or gamepad messages. The desktop now uses a per-user single-instance mutex and focuses the existing window on duplicate launch; Kestrel startup errors are caught and shown in the UI.
+
+Mouse and gamepad crash reports had no matching dump in the available event logs, so a lower-level device-specific root cause could not be proven from this machine. The current input path validates finite numeric data, bounds deltas and button lists, serializes input state access, releases held controls on disconnect, rate-limits/coalesces mobile mouse and gamepad updates, and catches virtual-driver initialization/update failures. The driver can be retried without restarting keyboard/mouse control.
+
+Keyboard text uses Windows Unicode `SendInput`; special characters do not depend on the host keyboard layout. The Android and browser keyboard layers include common punctuation and shifted characters. Shortcut modifiers still use virtual key events.
+
+## Screen mirroring
+
+The Phone Screen desktop tab scans `adb devices -l` and `adb mdns services`, supports the Android Wireless debugging `adb pair` and `adb connect` steps, and starts scrcpy for an authorized device serial. It does not implement a fake preview or a second stream. The integrated/separate controls change the parent/style of the same scrcpy window so the existing ADB/scrcpy session remains active.
+
+ADB and scrcpy are external tools, detected from the app directory, Android SDK environment variables, and `PATH`; they are not bundled in the Windows ZIP. Android must authorize the PC for USB debugging or complete Wireless debugging pairing. Android permissions and settings vary by release and manufacturer.
+
+## Local state and customization
+
+Android appearance choices (theme, accent, font family, text scale) and gamepad layout positions, scale, and face-button mappings are stored in app-private SharedPreferences. Invalid layout/mapping JSON is ignored and falls back to defaults. Reset clears custom coordinates and mappings and restores default scale/theme settings.
+
+## Build and validation
+
+The GitHub Actions workflow builds the web app, Android debug APK, and self-contained win-x64 desktop ZIP. Tags matching `v*` publish the APK and ZIP as a release. Local Windows validation uses `dotnet build` and `npm run build`.
+
+This checkout has no Android SDK/JDK/Gradle command and no Redmi 12C connected. GitHub Actions can compile the Android target, but local validation cannot establish real NSD permission behavior, phone touch sampling, ADB authorization, scrcpy window reparenting on this PC/device, or ViGEm input. Those require the actual Windows/Redmi setup.

@@ -6,6 +6,13 @@ apk/
 node_modules/
 dist/
 .idea/
+.vs/
+TestResults/
 local.properties
 *.iml
 *.user
+*.pfx
+*.p12
+*.cer
+*.pem
+*.key

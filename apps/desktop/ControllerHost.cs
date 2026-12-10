@@ -2,6 +2,7 @@ using Makaretu.Dns;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.FileProviders;
 using System.Net;
@@ -9,6 +10,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -23,7 +25,10 @@ internal sealed record HostSnapshot(
     string DiscoveryMessage,
     IReadOnlyList<string> LocalAddresses,
     string GamepadMessage,
-    string ActivityMessage);
+    string ActivityMessage,
+    string TlsFingerprint);
+
+internal sealed record PairingRequest(string RemoteAddress, string DeviceName, string DeviceModel);
 
 internal sealed class ControllerHost : IAsyncDisposable
 {
@@ -32,10 +37,15 @@ internal sealed class ControllerHost : IAsyncDisposable
 
     private readonly SemaphoreSlim _sessionGate = new(1, 1);
     private readonly object _stateLock = new();
+    private readonly X509Certificate2 _tlsCertificate = CreateTlsCertificate();
+    private readonly Dictionary<string, (DateTimeOffset Started, int Count, DateTimeOffset? BlockedUntil)> _pinAttempts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly string _tlsFingerprint;
     private WebApplication? _app;
     private ServiceDiscovery? _serviceDiscovery;
     private ServiceProfile? _serviceProfile;
+    private WebSocket? _activeSocket;
     private string _pairingCode = NewPairingCode();
+    private DateTimeOffset _pairingExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
     private string? _connectedDevice;
     private bool _isRunning;
     private bool _isConnected;
@@ -43,16 +53,37 @@ internal sealed class ControllerHost : IAsyncDisposable
     private string _discoveryMessage = "Searching for local network";
     private string _activityMessage = "Waiting for a phone to connect";
 
-    internal Func<string, Task<bool>>? ApprovalRequested { get; set; }
+    internal Func<PairingRequest, Task<bool>>? ApprovalRequested { get; set; }
     internal event Action<HostSnapshot>? StateChanged;
+
+    internal ControllerHost() => _tlsFingerprint = Convert.ToHexString(SHA256.HashData(_tlsCertificate.RawData));
 
     internal HostSnapshot Snapshot => CreateSnapshot();
 
     internal void RefreshPairingCode()
     {
         Volatile.Write(ref _pairingCode, NewPairingCode());
+        lock (_stateLock)
+        {
+            _pairingExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5);
+            _pinAttempts.Clear();
+        }
         SetActivity("A new pairing PIN is ready");
         NotifyChanged();
+    }
+
+    internal Task DisconnectConnectedDeviceAsync()
+    {
+        WebSocket? socket;
+        lock (_stateLock)
+        {
+            socket = _activeSocket;
+            if (socket is null) return Task.CompletedTask;
+            _activityMessage = "Disconnecting the approved phone";
+        }
+        try { socket.Abort(); } catch { }
+        NotifyChanged();
+        return Task.CompletedTask;
     }
 
     internal async Task StartAsync()
@@ -65,7 +96,7 @@ internal sealed class ControllerHost : IAsyncDisposable
             ContentRootPath = AppContext.BaseDirectory
         });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls($"http://0.0.0.0:{Port}");
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Any, Port, listen => listen.UseHttps(_tlsCertificate)));
 
         var app = builder.Build();
         app.UseWebSockets();
@@ -84,6 +115,7 @@ internal sealed class ControllerHost : IAsyncDisposable
         try
         {
             await app.StartAsync();
+            InputRouter.InitializeGamepad();
             _app = app;
             lock (_stateLock)
             {
@@ -127,25 +159,42 @@ internal sealed class ControllerHost : IAsyncDisposable
                 return;
             }
 
+            var peer = context.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "Nearby device";
+            if (IsPinAddressBlocked(peer))
+            {
+                await RejectAsync(socket, "Too many incorrect PIN attempts. Wait five minutes before trying again.", context.RequestAborted);
+                return;
+            }
+
             var submitted = first.RootElement.TryGetProperty("code", out var codeElement)
                 ? codeElement.GetString() ?? string.Empty
                 : string.Empty;
             var expectedBytes = Encoding.UTF8.GetBytes(Volatile.Read(ref _pairingCode));
             var suppliedBytes = Encoding.UTF8.GetBytes(submitted);
+            if (IsPairingCodeExpired())
+            {
+                SetActivity("The pairing PIN expired. Generate a fresh PIN to continue.");
+                NotifyChanged();
+                await RejectAsync(socket, "That PIN expired. Ask the desktop for a fresh PIN.", context.RequestAborted);
+                return;
+            }
             if (suppliedBytes.Length != expectedBytes.Length || !CryptographicOperations.FixedTimeEquals(suppliedBytes, expectedBytes))
             {
+                RegisterBadPin(peer);
                 SetActivity("A phone entered an incorrect PIN");
                 NotifyChanged();
                 await RejectAsync(socket, "That PIN is incorrect. Check the desktop and try again.", context.RequestAborted);
                 return;
             }
 
-            var peer = context.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "Nearby device";
-            SetActivity($"Pairing request from {peer}");
+            var deviceName = CleanDeviceLabel(first.RootElement, "deviceName", "Android phone");
+            var deviceModel = CleanDeviceLabel(first.RootElement, "deviceModel", "Android device");
+            SetActivity($"Pairing request from {deviceName} ({peer})");
             NotifyChanged();
 
             var approval = ApprovalRequested;
-            var approved = approval is not null && await approval(peer).WaitAsync(TimeSpan.FromSeconds(45), context.RequestAborted);
+            var pairingRequest = new PairingRequest(peer, deviceName, deviceModel);
+            var approved = approval is not null && await approval(pairingRequest).WaitAsync(TimeSpan.FromSeconds(45), context.RequestAborted);
             if (!approved)
             {
                 SetActivity("Pairing request declined. You can try again.");
@@ -158,9 +207,12 @@ internal sealed class ControllerHost : IAsyncDisposable
             lock (_stateLock)
             {
                 _isConnected = true;
-                _connectedDevice = peer;
-                _activityMessage = $"Connected to {peer}";
+                _connectedDevice = $"{deviceName} ({deviceModel})";
+                _activeSocket = socket;
+                _activityMessage = $"Connected to {deviceName}";
             }
+            RefreshPairingCode();
+            SetActivity($"Connected to {deviceName}");
             NotifyChanged();
 
             await SendAsync(socket, new
@@ -208,6 +260,7 @@ internal sealed class ControllerHost : IAsyncDisposable
                 {
                     _isConnected = false;
                     _connectedDevice = null;
+                    _activeSocket = null;
                     _activityMessage = "Phone disconnected. Ready to pair again.";
                 }
                 NotifyChanged();
@@ -256,6 +309,7 @@ internal sealed class ControllerHost : IAsyncDisposable
         {
             var discovery = new ServiceDiscovery();
             var profile = new ServiceProfile($"Phone Controller {Environment.MachineName}", ServiceType, Port);
+            profile.AddProperty("fp", _tlsFingerprint);
             discovery.Advertise(profile);
             _serviceDiscovery = discovery;
             _serviceProfile = profile;
@@ -294,6 +348,51 @@ internal sealed class ControllerHost : IAsyncDisposable
 
     private static string NewPairingCode() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
+    private static X509Certificate2 CreateTlsCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Phone Controller", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2));
+    }
+
+    private static string CleanDeviceLabel(JsonElement root, string property, string fallback)
+    {
+        if (!root.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String) return fallback;
+        var label = string.Concat((value.GetString() ?? string.Empty).Where(character => !char.IsControl(character))).Trim();
+        return label.Length == 0 ? fallback : label[..Math.Min(label.Length, 72)];
+    }
+
+    private bool IsPinAddressBlocked(string address)
+    {
+        lock (_stateLock)
+        {
+            if (!_pinAttempts.TryGetValue(address, out var attempt)) return false;
+            if (attempt.BlockedUntil is { } blocked && blocked > DateTimeOffset.UtcNow) return true;
+            if (attempt.BlockedUntil is not null) _pinAttempts.Remove(address);
+            return false;
+        }
+    }
+
+    private bool IsPairingCodeExpired()
+    {
+        lock (_stateLock) return DateTimeOffset.UtcNow >= _pairingExpiresAt;
+    }
+
+    private void RegisterBadPin(string address)
+    {
+        lock (_stateLock)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (!_pinAttempts.TryGetValue(address, out var attempt) || now - attempt.Started > TimeSpan.FromMinutes(5))
+                attempt = (now, 0, null);
+            var count = attempt.Count + 1;
+            _pinAttempts[address] = (attempt.Started, count, count >= 5 ? now.AddMinutes(5) : null);
+        }
+    }
+
     private static IReadOnlyList<string> GetLocalAddresses()
     {
         try
@@ -329,7 +428,8 @@ internal sealed class ControllerHost : IAsyncDisposable
                 _discoveryMessage,
                 GetLocalAddresses(),
                 InputRouter.GamepadStatus,
-                _activityMessage);
+                _activityMessage,
+                _tlsFingerprint);
         }
     }
 
@@ -342,6 +442,7 @@ internal sealed class ControllerHost : IAsyncDisposable
             _isRunning = false;
             _isConnected = false;
             _connectedDevice = null;
+            _activeSocket = null;
         }
 
         try { InputRouter.ReleaseAll(); } catch { }
@@ -358,5 +459,6 @@ internal sealed class ControllerHost : IAsyncDisposable
             await _app.DisposeAsync();
             _app = null;
         }
+        _tlsCertificate.Dispose();
     }
 }

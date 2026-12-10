@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Mode = "Keyboard" | "Mouse" | "Gamepad";
-type KeySpec = { label: string; key?: string; weight?: number; modifier?: boolean };
+type KeySpec = { label: string; key?: string; weight?: number; modifier?: boolean; character?: string; shifted?: string; symbols?: boolean };
 type PadState = {
   leftX: number; leftY: number; rightX: number; rightY: number;
   leftTrigger: number; rightTrigger: number; buttons: string[];
@@ -31,18 +31,49 @@ const rows: KeySpec[][] = [
 
 const moreKeys = ["CapsLock", "Home", "End", "PageUp", "PageDown", "Insert", "Delete"];
 
+const shiftedDigits = [..."!@#$%^&*()"];
+function keyboardRows(symbols: boolean): KeySpec[][] {
+  const digits = [..."1234567890"].map((key, index) => ({ label: key, key, character: key, shifted: shiftedDigits[index] }));
+  const letters = (value: string) => [...value].map((character) => ({ label: character, key: character.toUpperCase(), character, shifted: character.toUpperCase() }));
+  if (symbols) return [
+    digits,
+    [..."~!@#$%^&*()"].map((character) => ({ label: character, key: character, character })),
+    [..."`-_ =+[]{}\\|".replace(" ", "")].map((character) => ({ label: character, key: character, character })),
+    [...";:'\"<>,.?/"].map((character) => ({ label: character, key: character, character })),
+    [
+      { label: "ABC", key: "Symbols", weight: 1.2, symbols: true },
+      { label: "Ctrl", key: "Ctrl", modifier: true }, { label: "Alt", key: "Alt", modifier: true },
+      { label: "Space", key: "Space", weight: 2.8, character: " " },
+      { label: "⌫", key: "Backspace" }, { label: "Enter", key: "Enter", weight: 1.2 },
+    ],
+  ];
+  return [
+    digits, letters("qwertyuiop"), letters("asdfghjkl"),
+    [{ label: "⇧", key: "Shift", weight: 1.3, modifier: true }, ...letters("zxcvbnm"), { label: "⌫", key: "Backspace", weight: 1.4 }],
+    [
+      { label: "?123", key: "Symbols", weight: 1.2, symbols: true },
+      { label: "Ctrl", key: "Ctrl", modifier: true }, { label: "Alt", key: "Alt", modifier: true },
+      { label: "Space", key: "Space", weight: 2.8, character: " " },
+      { label: ".", key: ".", character: ".", shifted: ">" }, { label: "Enter", key: "Enter", weight: 1.2 },
+    ],
+    [{ label: "Tab", key: "Tab" }, { label: "Esc", key: "Escape" }, { label: "←", key: "ArrowLeft" }, { label: "↓", key: "ArrowDown" }, { label: "↑", key: "ArrowUp" }, { label: "→", key: "ArrowRight" }],
+  ];
+}
+
 export default function App() {
   const [mode, setMode] = useState<Mode>("Keyboard");
   const [code, setCode] = useState("");
   const [status, setStatus] = useState("Ready to pair");
   const [gamepadAvailable, setGamepadAvailable] = useState(false);
   const [showMoreKeys, setShowMoreKeys] = useState(false);
+  const [showSymbols, setShowSymbols] = useState(false);
   const [activeModifiers, setActiveModifiers] = useState<string[]>([]);
   const socket = useRef<WebSocket | null>(null);
   const heldModifiers = useRef(new Set<string>());
   const connectionTimer = useRef<number | null>(null);
   const connected = status === "Connected";
   const busy = status === "Connecting" || status === "Waiting for desktop approval";
+  const currentRows = keyboardRows(showSymbols);
 
   const send = useCallback((message: object) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
@@ -71,7 +102,7 @@ export default function App() {
     setStatus("Connecting");
     ws.onopen = () => {
       if (socket.current !== ws) return;
-      ws.send(JSON.stringify({ type: "pair", code }));
+      ws.send(JSON.stringify({ type: "pair", code, deviceName: "Phone Controller web app", deviceModel: navigator.userAgent.slice(0, 72) }));
       setStatus("Waiting for desktop approval");
       connectionTimer.current = window.setTimeout(() => {
         if (socket.current === ws && ws.readyState !== WebSocket.OPEN) return;
@@ -127,6 +158,27 @@ export default function App() {
     send({ type: "key", action: "up", key });
   }
 
+  function pressKeySpec(item: KeySpec) {
+    if (item.symbols) {
+      setShowSymbols((shown) => !shown);
+      return;
+    }
+    if (item.modifier) {
+      toggleModifier(item.key || item.label);
+      return;
+    }
+    if (item.character !== undefined) {
+      if (heldModifiers.current.has("Ctrl") || heldModifiers.current.has("Alt")) {
+        pulseKey(item.key || item.label);
+        return;
+      }
+      const value = heldModifiers.current.has("Shift") ? item.shifted || item.character.toUpperCase() : item.character;
+      send({ type: "text", value });
+      return;
+    }
+    pulseKey(item.key || item.label);
+  }
+
   function disconnect() {
     heldModifiers.current.forEach((key) => send({ type: "key", action: "up", key }));
     heldModifiers.current.clear();
@@ -169,9 +221,9 @@ export default function App() {
       )}</nav>
       {mode === "Keyboard" && <section className="card control-card">
         <div className="control-heading"><div><div className="section-kicker">KEYBOARD</div><h3>PC key layout</h3></div><span>Modifiers {activeModifiers.length ? `· ${activeModifiers.join(" + ")}` : "· released"}</span></div>
-        <div className="keyboard">{rows.map((row, index) => <div className="key-row" key={index}>{row.map((item) => {
+        <div className="keyboard">{currentRows.map((row, index) => <div className="key-row" key={index}>{row.map((item) => {
           const key = item.key || item.label;
-          return <button className={`keycap ${item.modifier && heldModifiers.current.has(key) ? "held" : ""}`} style={{ flex: item.weight || 1 }} key={key} onClick={() => item.modifier ? toggleModifier(key) : pulseKey(key)}>{item.label}</button>;
+          return <button className={`keycap ${item.modifier && heldModifiers.current.has(key) ? "held" : ""}`} style={{ flex: item.weight || 1 }} key={`${key}-${index}`} onClick={() => pressKeySpec(item)}>{item.shifted && <small>{item.shifted}</small>}<span>{item.label}</span></button>;
         })}</div>)}</div>
         <button className="text-button" onClick={() => setShowMoreKeys(!showMoreKeys)}>{showMoreKeys ? "Fewer keys" : "More keys · navigation and F1–F12"}</button>
         {showMoreKeys && <div className="extra-keys">{moreKeys.map((key) => <button className="keycap" key={key} onClick={() => pulseKey(key)}>{key.replace("Lock", "")}</button>)}{Array.from({ length: 12 }, (_, i) => `F${i + 1}`).map((key) => <button className="keycap" key={key} onClick={() => pulseKey(key)}>{key}</button>)}</div>}
@@ -216,6 +268,7 @@ function MousePad({ send }: { send: (message: object) => void }) {
 
 function PadControls({ send }: { send: (message: object) => void }) {
   const state = useRef<PadState>({ leftX: 0, leftY: 0, rightX: 0, rightY: 0, leftTrigger: 0, rightTrigger: 0, buttons: [] });
+  useEffect(() => () => send({ type: "gamepad", leftX: 0, leftY: 0, rightX: 0, rightY: 0, leftTrigger: 0, rightTrigger: 0, buttons: [] }), [send]);
   function update(change: Partial<PadState>) {
     state.current = { ...state.current, ...change };
     send({ type: "gamepad", ...state.current });
