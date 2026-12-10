@@ -2,6 +2,7 @@
 **/build/
 **/bin/
 **/obj/
+apk/
 node_modules/
 dist/
 .idea/

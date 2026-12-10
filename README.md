@@ -26,7 +26,7 @@ The clients connect directly to the desktop host. No cloud service or relay is u
 4. The APK is written to `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
 5. Put the phone and PC on the same Wi-Fi. Enter the desktop address and pairing code, then approve on the PC.
 
-GitHub Actions also builds the APK and publishes it as a workflow artifact on pushes and pull requests.
+GitHub Actions also builds the APK and publishes it as a workflow artifact on pushes and pull requests. For this build, download the `phonecontroller-android-apk` artifact from the [successful workflow run](https://github.com/Blackbulk-BK/PhoneController/actions/runs/48615369095). The APK is also saved locally at `D:\PhoneController\apk\PhoneController-debug.apk`.
 
 ## Example
 
