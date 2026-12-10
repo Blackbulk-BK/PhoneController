@@ -1,10 +1,27 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Nefarius.ViGEm.Client;
+using Nefarius.ViGEm.Client.Targets;
+using Nefarius.ViGEm.Client.Targets.Xbox360;
 
 internal static class InputRouter {
     private static readonly HashSet<ushort> HeldKeys = new();
     private static readonly HashSet<uint> HeldMouse = new();
     private static readonly Dictionary<string, ushort> KeyMap = BuildKeyMap();
+    private static ViGEmClient? GamepadClient;
+    private static IXbox360Controller? Gamepad;
+    internal static bool GamepadAvailable => Gamepad is not null;
+
+    static InputRouter() {
+        try {
+            GamepadClient = new ViGEmClient();
+            Gamepad = GamepadClient.CreateXbox360Controller();
+            Gamepad.Connect();
+        } catch (Exception ex) {
+            Console.WriteLine($"Virtual gamepad unavailable: {ex.Message}");
+            Gamepad = null;
+        }
+    }
     private static Dictionary<string, ushort> BuildKeyMap() {
         var map = new Dictionary<string, ushort>(StringComparer.OrdinalIgnoreCase) {
             ["Backspace"] = 0x08, ["Tab"] = 0x09, ["Enter"] = 0x0D, ["Shift"] = 0x10,
@@ -39,13 +56,39 @@ internal static class InputRouter {
                 var flags = button switch { "left" => (0x0002u,0x0004u), "right" => (0x0008u,0x0010u), "middle" => (0x0020u,0x0040u), _ => (0u,0u) };
                 if (flags.Item1 != 0) { Mouse(flags.Item1); Mouse(flags.Item2); }
             }
+        } else if (type == "gamepad" && Gamepad is not null) {
+            var pad = Gamepad;
+            pad.SetAxisValue(Xbox360Axis.LeftThumbX, Axis(message, "leftX"));
+            pad.SetAxisValue(Xbox360Axis.LeftThumbY, Axis(message, "leftY"));
+            pad.SetAxisValue(Xbox360Axis.RightThumbX, Axis(message, "rightX"));
+            pad.SetAxisValue(Xbox360Axis.RightThumbY, Axis(message, "rightY"));
+            pad.SetSliderValue(Xbox360Slider.LeftTrigger, Trigger(message, "LT"));
+            pad.SetSliderValue(Xbox360Slider.RightTrigger, Trigger(message, "RT"));
+            var buttons = message.TryGetProperty("buttons", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in new Dictionary<string, Xbox360Button> {
+                ["A"] = Xbox360Button.A, ["B"] = Xbox360Button.B, ["X"] = Xbox360Button.X, ["Y"] = Xbox360Button.Y,
+                ["LB"] = Xbox360Button.LeftShoulder, ["RB"] = Xbox360Button.RightShoulder,
+                ["Back"] = Xbox360Button.Back, ["Start"] = Xbox360Button.Start,
+                ["Up"] = Xbox360Button.Up, ["Down"] = Xbox360Button.Down, ["Left"] = Xbox360Button.Left, ["Right"] = Xbox360Button.Right
+            }) pad.SetButtonState(pair.Value, buttons.Contains(pair.Key));
         }
     }
 
     internal static void ReleaseAll() {
         foreach (var key in HeldKeys.ToArray()) { Keyboard(key, true); HeldKeys.Remove(key); }
         foreach (var button in HeldMouse.ToArray()) { Mouse(button); HeldMouse.Remove(button); }
+        if (Gamepad is not null) {
+            foreach (var button in new[] { Xbox360Button.A, Xbox360Button.B, Xbox360Button.X, Xbox360Button.Y, Xbox360Button.LeftShoulder, Xbox360Button.RightShoulder, Xbox360Button.Back, Xbox360Button.Start, Xbox360Button.Up, Xbox360Button.Down, Xbox360Button.Left, Xbox360Button.Right }) Gamepad.SetButtonState(button, false);
+            Gamepad.SetAxisValue(Xbox360Axis.LeftThumbX, 0); Gamepad.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
+            Gamepad.SetAxisValue(Xbox360Axis.RightThumbX, 0); Gamepad.SetAxisValue(Xbox360Axis.RightThumbY, 0);
+            Gamepad.SetSliderValue(Xbox360Slider.LeftTrigger, 0); Gamepad.SetSliderValue(Xbox360Slider.RightTrigger, 0);
+        }
     }
+
+    private static short Axis(JsonElement message, string name) => message.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? (short)Math.Clamp(number * 32767, -32768, 32767) : (short)0;
+    private static byte Trigger(JsonElement message, string name) => message.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? (byte)Math.Clamp(number * 255, 0, 255) : (byte)0;
 
     private static void Keyboard(ushort key, bool up) {
         var extended = key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E;

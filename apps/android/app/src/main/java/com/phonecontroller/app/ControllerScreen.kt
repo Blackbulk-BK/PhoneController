@@ -3,6 +3,7 @@ package com.phonecontroller.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,13 +92,31 @@ private fun MousePanel(client: PhoneControllerClient) {
 
 @Composable
 private fun GamepadPanel(client: PhoneControllerClient) {
-    Text("Virtual buttons", color = Color.LightGray, modifier = Modifier.padding(bottom = 10.dp))
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Text("Sticks and buttons", color = Color.LightGray, modifier = Modifier.padding(bottom = 10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        StickControl("left", client)
+        StickControl("right", client)
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         listOf("Y", "X", "B", "A", "LB", "RB", "Back", "Start").chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { button -> Button(onClick = { client.padButton(button, true); client.padButton(button, false) }, modifier = Modifier.size(82.dp)) { Text(button) } }
             }
         }
     }
-    Text("A Windows virtual gamepad driver adapter is required for games to receive these controls.", color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+    Text("Gamepad output requires the ViGEmBus driver on Windows. Keyboard and mouse work without it.", color = Color.Gray, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
+}
+
+@Composable
+private fun StickControl(side: String, client: PhoneControllerClient) {
+    var x by remember(side) { mutableStateOf(0f) }
+    var y by remember(side) { mutableStateOf(0f) }
+    Box(Modifier.padding(8.dp).size(132.dp).background(Panel, RoundedCornerShape(100.dp)).pointerInput(side) {
+        detectDragGestures(onDragEnd = { x = 0f; y = 0f; client.padAxes(side, 0f, 0f) }) { change, amount ->
+            change.consume()
+            x = (x + amount.x / 70f).coerceIn(-1f, 1f)
+            y = (y - amount.y / 70f).coerceIn(-1f, 1f)
+            client.padAxes(side, x, y)
+        }
+    }, contentAlignment = Alignment.Center) { Text(if (side == "left") "L" else "R", color = Color.LightGray) }
 }

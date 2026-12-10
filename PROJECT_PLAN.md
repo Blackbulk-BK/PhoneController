@@ -19,6 +19,6 @@
 
 - TLS/WSS certificate provisioning and trusted pairing storage.
 - Windows tray UI and installer.
-- Native virtual gamepad adapter and driver setup.
+- Test the ViGEm virtual gamepad adapter and document driver setup.
 - QR code scanning and device discovery.
 - Run the builds on real Android and Windows devices and refine based on those results.

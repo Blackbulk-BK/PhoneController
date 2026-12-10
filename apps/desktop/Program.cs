@@ -42,7 +42,7 @@ app.Map("/ws", async context => {
             await Send(socket, new { type = "error", message = "Connection declined on desktop" }, context.RequestAborted); return;
         }
         paired = true;
-        await Send(socket, new { type = "paired", desktop = GetLocalIp() }, context.RequestAborted);
+        await Send(socket, new { type = "paired", desktop = GetLocalIp(), gamepad = InputRouter.GamepadAvailable }, context.RequestAborted);
         Console.WriteLine($"Connected: {peer}. Close the app to stop.");
         while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested) {
             var message = await ReceiveJson(socket, context.RequestAborted);
@@ -53,8 +53,9 @@ app.Map("/ws", async context => {
       catch (WebSocketException ex) { Console.WriteLine($"Phone disconnected: {ex.Message}"); }
       catch (Exception ex) { Console.WriteLine($"Control message error: {ex.Message}"); }
     finally {
-        if (paired) InputRouter.ReleaseAll();
-        gate.Release();
+        try { if (paired) InputRouter.ReleaseAll(); }
+        catch (Exception ex) { Console.WriteLine($"Input cleanup error: {ex.Message}"); }
+        finally { gate.Release(); }
         if (paired) Console.WriteLine("Disconnected. Restart the host to pair again.");
     }
 });

@@ -34,7 +34,7 @@ Start the desktop host; it may show `http://192.168.1.20:8765` and a pairing cod
 
 ## Security and current scope
 
-The host requires a short-lived pairing code and desktop approval. This prototype uses unencrypted local WebSocket traffic. Do not expose port 8765 to the internet or use it on public Wi-Fi. Gamepad controls are in the client protocol; a Windows virtual gamepad driver adapter remains to be integrated.
+The host requires a short-lived pairing code and desktop approval. This prototype uses unencrypted local WebSocket traffic. Do not expose port 8765 to the internet or use it on public Wi-Fi. Gamepad output uses Nefarius ViGEm.Client and needs the ViGEmBus driver installed separately. That .NET client package is retired, so it may need replacement for future Windows releases; keyboard and mouse work without it.
 
 ## Project map
 

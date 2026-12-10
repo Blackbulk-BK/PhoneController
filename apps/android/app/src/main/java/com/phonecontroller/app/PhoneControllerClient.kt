@@ -12,6 +12,10 @@ class PhoneControllerClient(private val onStatus: (String) -> Unit) {
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private val heldPadButtons = mutableSetOf<String>()
+    private var leftX = 0f
+    private var leftY = 0f
+    private var rightX = 0f
+    private var rightY = 0f
 
     fun connect(host: String, port: String, code: String) {
         val address = host.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
@@ -25,7 +29,7 @@ class PhoneControllerClient(private val onStatus: (String) -> Unit) {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val result = JSONObject(text)
                 when (result.optString("type")) {
-                    "paired" -> onStatus("Connected to ${result.optString("desktop", "desktop")}")
+                    "paired" -> onStatus("Connected to ${result.optString("desktop", "desktop")}" + if (result.optBoolean("gamepad")) "" else " · gamepad driver unavailable")
                     "error" -> onStatus(result.optString("message", "Connection denied"))
                 }
             }
@@ -48,7 +52,16 @@ class PhoneControllerClient(private val onStatus: (String) -> Unit) {
         val names = org.json.JSONArray()
         if (down) heldPadButtons.add(button) else heldPadButtons.remove(button)
         heldPadButtons.forEach { names.put(it) }
-        send(JSONObject().put("type", "gamepad").put("buttons", names))
+        sendPad(names)
+    }
+    fun padAxes(stick: String, x: Float, y: Float) {
+        if (stick == "left") { leftX = x; leftY = y } else { rightX = x; rightY = y }
+        val names = org.json.JSONArray().also { array -> heldPadButtons.forEach { array.put(it) } }
+        sendPad(names)
+    }
+    private fun sendPad(names: org.json.JSONArray) {
+        send(JSONObject().put("type", "gamepad").put("leftX", leftX).put("leftY", leftY)
+            .put("rightX", rightX).put("rightY", rightY).put("buttons", names))
     }
     private fun send(json: JSONObject) { socket?.send(json.toString()) }
     fun disconnect() { socket?.close(1000, "User disconnected"); socket = null }

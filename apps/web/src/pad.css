@@ -1,0 +1,1 @@
+.stick{position:relative;aspect-ratio:1;touch-action:none;background:#1a2431}.knob{position:absolute;left:50%;top:50%;width:38%;aspect-ratio:1;border-radius:50%;background:linear-gradient(145deg,#51627b,#2b394d);border:1px solid #8495aa;pointer-events:none}.driver-note{color:#98a7b9;font-size:12px;text-align:center}
