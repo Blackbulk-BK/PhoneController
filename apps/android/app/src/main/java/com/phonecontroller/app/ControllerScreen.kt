@@ -556,7 +556,7 @@ private fun StickControl(label: String, side: String, client: PhoneControllerCli
                 .border(1.dp, Outline, CircleShape)
                 .pointerInput(side) {
                     fun moveTo(point: Offset) {
-                        val radius = size.minDimension * .34f
+                        val radius = minOf(size.width, size.height) * .34f
                         var x = (point.x - size.width / 2) / radius
                         var y = (size.height / 2 - point.y) / radius
                         val length = kotlin.math.sqrt(x * x + y * y)
