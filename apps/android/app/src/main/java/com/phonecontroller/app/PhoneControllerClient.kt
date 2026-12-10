@@ -47,7 +47,7 @@ class PhoneControllerClient(private val onStatus: (String) -> Unit) {
     fun padButton(button: String, down: Boolean) {
         val names = org.json.JSONArray()
         if (down) heldPadButtons.add(button) else heldPadButtons.remove(button)
-        heldPadButtons.forEach(names::put)
+        heldPadButtons.forEach { names.put(it) }
         send(JSONObject().put("type", "gamepad").put("buttons", names))
     }
     private fun send(json: JSONObject) { socket?.send(json.toString()) }
