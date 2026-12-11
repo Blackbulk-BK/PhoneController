@@ -384,7 +384,7 @@ internal sealed class MainForm : Form
         left.Padding = new Padding(16);
         left.Controls.Add(NewLabel("PHONE SCREEN MIRRORING", 9F, FontStyle.Bold, AccentColor, 16, 14));
         left.Controls.Add(NewLabel("ADB + scrcpy", 16F, FontStyle.Bold, TextColor, 16, 37));
-        _mirrorStatus.Text = "Install Android Platform Tools and scrcpy, then scan.";
+        _mirrorStatus.Text = "Scan for a connected phone. Click the mirrored screen to type or tap.";
         _mirrorStatus.Location = new Point(16, 68);
         _mirrorStatus.Size = new Size(330, 43);
         _mirrorStatus.ForeColor = MutedColor;
@@ -467,11 +467,11 @@ internal sealed class MainForm : Form
     {
         MessageBox.Show(this,
             "1. Enable Developer options (tap Build number seven times in Settings > About phone).\n" +
-            "2. Enable USB debugging and connect using a data-capable USB cable.\n" +
+            "2. Enable Wireless debugging, choose Pair device with pairing code, then enter its pairing IP:port and six-digit code on the PC. USB also works if you have a cable.\n" +
             "3. Unlock the phone and accept the USB debugging authorization prompt.\n" +
             "4. Choose the authorized device and press Start mirroring.\n" +
             "5. For wireless ADB, open Developer options > Wireless debugging. Pair with the pairing IP:port and six-digit code, then Connect using the separate IP:port shown by Android.\n\n" +
-            "Android wording varies by version and manufacturer. Turn USB debugging off afterward. If the device is missing, try another cable/USB port, unlock the phone, accept its prompt, and allow adb.exe through Windows Firewall on private networks.",
+            "Click inside the mirror to focus it; your PC mouse and keyboard are sent to the phone. If taps or typing are ignored on Redmi/Xiaomi, enable Developer options > USB debugging (Security settings), reboot the phone, and reconnect. Android wording varies by version. Turn debugging off when finished.",
             "Android connection guide", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -839,7 +839,7 @@ internal sealed class MainForm : Form
             _mirrorWindow = await _mirror.WaitForWindowAsync(_mirrorProcess);
             _mirrorSeparate = false;
             MirrorWindowHost.Embed(_mirrorWindow, _mirrorView);
-            _mirrorStatus.Text = $"Mirroring {device.Model} over {device.LinkType}. Use this window's mouse and keyboard on the phone.";
+            _mirrorStatus.Text = $"Mirroring {device.Model} over {device.LinkType}. Click the phone display to focus it, then use this PC's mouse and keyboard.";
         }
         catch (Exception ex) { _mirrorStatus.Text = $"Could not start screen mirroring: {ex.Message}"; }
         finally { _mirrorBusy = false; }

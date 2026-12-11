@@ -94,6 +94,8 @@ internal sealed class ScreenMirrorService : IDisposable
         start.ArgumentList.Add("--window-title=Phone Controller Mirror");
         start.ArgumentList.Add("--max-size=1600");
         start.ArgumentList.Add("--max-fps=60");
+        start.ArgumentList.Add("--keyboard=sdk");
+        start.ArgumentList.Add("--mouse=sdk");
         start.ArgumentList.Add("--no-audio");
         var adbDirectory = _adbPath is null ? null : Path.GetDirectoryName(_adbPath);
         if (!string.IsNullOrWhiteSpace(adbDirectory))
@@ -268,6 +270,7 @@ internal static class MirrorWindowHost
 {
     private const int GwlStyle = -16;
     private const long WsChild = 0x40000000L;
+    private const long WsTabStop = 0x00010000L;
     private const long WsPopup = unchecked((long)0x80000000);
     private const long WsVisible = 0x10000000L;
     private const long WsCaption = 0x00C00000L;
@@ -281,11 +284,12 @@ internal static class MirrorWindowHost
     {
         if (window == IntPtr.Zero || parent.IsDisposed) return;
         var style = GetStyle(window).ToInt64();
-        style = (style & ~(WsPopup | WsCaption | WsThickFrame)) | WsChild | WsVisible;
+        style = (style & ~(WsPopup | WsCaption | WsThickFrame)) | WsChild | WsTabStop | WsVisible;
         SetStyle(window, new IntPtr(style));
         SetParent(window, parent.Handle);
         Resize(window, parent);
         ShowWindow(window, 5);
+        Focus(window);
     }
 
     internal static void OpenSeparate(IntPtr window)
@@ -296,7 +300,25 @@ internal static class MirrorWindowHost
         SetParent(window, IntPtr.Zero);
         SetWindowPos(window, IntPtr.Zero, 140, 80, 420, 740, SwpNoZOrder | SwpFrameChanged | SwpShowWindow);
         ShowWindow(window, 5);
-        SetForegroundWindow(window);
+        Focus(window);
+    }
+
+    internal static void Focus(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return;
+        var currentThread = GetCurrentThreadId();
+        var targetThread = GetWindowThreadProcessId(window, out _);
+        var attached = targetThread != 0 && targetThread != currentThread && AttachThreadInput(currentThread, targetThread, true);
+        try
+        {
+            var root = GetAncestor(window, 2);
+            if (root != IntPtr.Zero) SetForegroundWindow(root);
+            SetFocus(window);
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(currentThread, targetThread, false);
+        }
     }
 
     internal static void Resize(IntPtr window, Control parent)
@@ -322,4 +344,9 @@ internal static class MirrorWindowHost
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachInput);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 }

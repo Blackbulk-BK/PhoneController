@@ -60,6 +60,8 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     private var rightY = 0f
     private var leftTrigger = 0f
     private var rightTrigger = 0f
+    private var leftTriggerButtonDown = false
+    private var rightTriggerButtonDown = false
     private var pendingMouseX = 0f
     private var pendingMouseY = 0f
     private var mouseFlushScheduled = false
@@ -389,6 +391,13 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         }
     }
 
+    fun padTriggerButton(left: Boolean, down: Boolean) {
+        synchronized(lock) {
+            if (left) leftTriggerButtonDown = down else rightTriggerButtonDown = down
+            schedulePadLocked()
+        }
+    }
+
     private fun schedulePadLocked() {
         if (padFlushScheduled) return
         padFlushScheduled = true
@@ -413,8 +422,8 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
             name("leftY").value(leftY.toDouble())
             name("rightX").value(rightX.toDouble())
             name("rightY").value(rightY.toDouble())
-            name("leftTrigger").value(leftTrigger.toDouble())
-            name("rightTrigger").value(rightTrigger.toDouble())
+            name("leftTrigger").value(if (leftTriggerButtonDown) 1.0 else leftTrigger.toDouble())
+            name("rightTrigger").value(if (rightTriggerButtonDown) 1.0 else rightTrigger.toDouble())
             name("buttons").beginArray()
             heldPadButtons.forEach { value(it) }
             endArray()
@@ -429,6 +438,8 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         rightY = 0f
         leftTrigger = 0f
         rightTrigger = 0f
+        leftTriggerButtonDown = false
+        rightTriggerButtonDown = false
     }
 
     fun disconnect() {

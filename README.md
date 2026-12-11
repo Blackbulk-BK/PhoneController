@@ -12,7 +12,7 @@ Phone Controller is a Windows desktop host and Android remote control app for ke
 
 GitHub Actions produces both release files. Each Android APK is debug signed by CI; Android may ask you to uninstall a debug APK built by an earlier CI run before installing a newer one. That removes that app's local preferences.
 
-Android 1.2.2 avoids the reported mouse/gamepad `JSONObject.put()` crash by sending input and saving gamepad layouts with Android's `JsonWriter`. It also removes the duplicate JSON dependency. The paired connection is retained in an Android `ViewModel`, so rotating the phone does not disconnect the desktop session.
+Android 1.2.3 adds laptop-style touchpad gestures (pointer movement, tap-to-click, two-finger scroll, two-finger right-click, and hold-and-drag), and adds visible LT/RT trigger buttons alongside the analog trigger sliders. The desktop mirror now explicitly enables scrcpy mouse/keyboard control and focuses the mirrored screen when it opens. Android 1.2.2 also fixed the reported mouse/gamepad JSON crash and retained the paired connection through screen rotation.
 
 ## Pair the phone and PC
 
@@ -30,8 +30,8 @@ Pairing PINs expire after five minutes, lock out an IP after five incorrect atte
 ## Use the controls
 
 - **Keyboard:** QWERTY, number row, Shift, Ctrl, Alt, space, navigation keys, function keys, and a symbols layer for punctuation. Shifted labels are shown on the key caps.
-- **Mouse:** move on the touchpad, tap for left click, hold for right click, use the click buttons, scroll controls, and click-and-drag.
-- **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, triggers, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to drag buttons, resize controls, remap the face buttons, save the arrangement, or reset it.
+- **Mouse:** move the pointer with one finger and tap to click. Slide two fingers to scroll, pinch to zoom with Ctrl+wheel, and tap with two fingers for right-click. Hold then move to drag. The dedicated click, hold-to-drag, and scroll buttons remain available.
+- **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, visible LT/RT trigger buttons and analog trigger sliders, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to drag supported controls, resize them, remap the face buttons, save the arrangement, or reset it.
 - **Appearance:** open the gear menu for system/light/dark themes, accent color, font family, and text size. These preferences are saved on the phone.
 
 Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-privilege applications. Virtual Xbox gamepad output needs the ViGEmBus driver. The archived ViGEmBus project's final 1.22.0 setup removes its updater; the Windows desktop ZIP does not install system drivers automatically. If the driver is unavailable, keyboard and mouse remain usable.
@@ -40,7 +40,7 @@ Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-
 
 The Windows **Phone Screen** tab runs the official ADB and scrcpy tools; the Android phone's actual screen is displayed and controllable. Install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) and [scrcpy](https://github.com/Genymobile/scrcpy/releases), then use **Scan devices**.
 
-For USB, enable Developer options and USB debugging, connect with a data-capable cable, unlock the phone, and accept the USB debugging prompt. Select the authorized device and press **Start mirroring**. For wireless ADB on supported Android versions, use the pairing address and code from Android's **Wireless debugging** settings, then connect using the separate IP and port shown there. These are Android debugging details; the Phone Controller input-pairing flow itself does not expose a port field.
+For USB, enable Developer options and USB debugging, connect with a data-capable cable, unlock the phone, and accept the USB debugging prompt. Select the authorized device and press **Start mirroring**. Click inside the mirrored phone screen to focus it before typing or tapping. On Redmi/Xiaomi phones, if injected input is ignored, enable **Developer options > USB debugging (Security settings)**, reboot, and reconnect. For wireless ADB on supported Android versions, use the pairing address and code from Android's **Wireless debugging** settings, then connect using the separate IP and port shown there. These are Android debugging details; the Phone Controller input-pairing flow itself does not expose a port field.
 
 **Open separate** and **Return here** move the same scrcpy window between the desktop panel and a separate window. **Fullscreen** expands that same window and returns to its previous view mode. These controls do not launch a second mirror session. scrcpy supports mouse and keyboard control for authorized ADB devices. Disable USB debugging when finished. Android setting names vary by version and manufacturer.
 

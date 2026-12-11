@@ -71,8 +71,9 @@ private val LocalPadLayoutEditor = compositionLocalOf {
 }
 private val PadMappingChoices = listOf("A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LeftStick", "RightStick", "Up", "Down", "Left", "Right")
 private val PadDefaultPositions = mapOf(
-    "LB" to Offset(.18f, .12f), "RB" to Offset(.82f, .12f),
-    "Back" to Offset(.44f, .15f), "Start" to Offset(.56f, .15f), "Guide" to Offset(.50f, .34f),
+    "LT" to Offset(.18f, .08f), "RT" to Offset(.82f, .08f),
+    "LB" to Offset(.18f, .18f), "RB" to Offset(.82f, .18f),
+    "Back" to Offset(.44f, .20f), "Start" to Offset(.56f, .20f), "Guide" to Offset(.50f, .38f),
     "Up" to Offset(.20f, .32f), "Left" to Offset(.105f, .47f), "Right" to Offset(.295f, .47f), "Down" to Offset(.20f, .62f),
     "Y" to Offset(.80f, .32f), "X" to Offset(.705f, .47f), "B" to Offset(.895f, .47f), "A" to Offset(.80f, .62f)
 )
@@ -645,43 +646,139 @@ private fun MousePanel(client: PhoneControllerClient) {
                         .pointerInput(client) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                val pointerId = down.id
                                 var previous = down.position
                                 var accumulatedX = 0f
                                 var accumulatedY = 0f
                                 var dragging = false
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                                    val dx = change.position.x - previous.x
-                                    val dy = change.position.y - previous.y
-                                    accumulatedX += dx
-                                    accumulatedY += dy
-                                    if (!dragging && accumulatedX * accumulatedX + accumulatedY * accumulatedY > viewConfiguration.touchSlop * viewConfiguration.touchSlop) {
-                                        dragging = true
-                                        client.mouseMove(accumulatedX, accumulatedY)
-                                        accumulatedX = 0f
-                                        accumulatedY = 0f
-                                    } else if (dragging && (dx != 0f || dy != 0f)) {
-                                        client.mouseMove(dx, dy)
-                                    }
-                                    if (dragging) change.consume()
-                                    previous = change.position
-                                    if (!change.pressed) {
-                                        if (!dragging) {
-                                            val heldMs = change.uptimeMillis - down.uptimeMillis
-                                            client.click(if (heldMs >= viewConfiguration.longPressTimeoutMillis) "right" else "left")
+                                var gestureOwnsLeftButton = false
+                                var multiTouch = false
+                                var multiTouchMoved = false
+                                var multiTouchMode = 0 // 0 = tap candidate, 1 = scroll, 2 = pinch zoom
+                                var previousCentroid: Offset? = null
+                                var previousSpan: Float? = null
+                                var multiTouchDistance = Offset.Zero
+                                var accumulatedPinch = 0f
+                                var wheelRemainderX = 0f
+                                var wheelRemainderY = 0f
+                                var zoomWheelRemainder = 0f
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.size >= 2 || multiTouch) {
+                                            if (!multiTouch) {
+                                                multiTouch = true
+                                                if (gestureOwnsLeftButton) {
+                                                    client.mouseButton("left", false)
+                                                    gestureOwnsLeftButton = false
+                                                }
+                                            }
+                                            if (pressed.size >= 2) {
+                                                val firstFinger = pressed[0].position
+                                                val secondFinger = pressed[1].position
+                                                val centroid = Offset(
+                                                    (firstFinger.x + secondFinger.x) / 2f,
+                                                    (firstFinger.y + secondFinger.y) / 2f
+                                                )
+                                                val fingerDx = secondFinger.x - firstFinger.x
+                                                val fingerDy = secondFinger.y - firstFinger.y
+                                                val span = kotlin.math.sqrt(fingerDx * fingerDx + fingerDy * fingerDy)
+                                                previousCentroid?.let { last ->
+                                                    val dx = centroid.x - last.x
+                                                    val dy = centroid.y - last.y
+                                                    multiTouchDistance += Offset(dx, dy)
+                                                    val spanDelta = span - (previousSpan ?: span)
+                                                    accumulatedPinch += spanDelta
+                                                    val slop = viewConfiguration.touchSlop
+                                                    if (multiTouchMode == 0) {
+                                                        if (kotlin.math.abs(accumulatedPinch) > slop) multiTouchMode = 2
+                                                        else if (multiTouchDistance.x * multiTouchDistance.x + multiTouchDistance.y * multiTouchDistance.y > slop * slop) multiTouchMode = 1
+                                                    }
+                                                    multiTouchMoved = multiTouchMode != 0
+                                                    if (multiTouchMode == 1) {
+                                                        // Two-finger drag behaves like laptop touchpad scrolling.
+                                                        wheelRemainderX -= dx * .8f
+                                                        wheelRemainderY -= dy * .8f
+                                                        val wheelX = (wheelRemainderX / 120f).toInt() * 120
+                                                        val wheelY = (wheelRemainderY / 120f).toInt() * 120
+                                                        if (wheelX != 0 || wheelY != 0) {
+                                                            client.scroll(wheelX, wheelY)
+                                                            wheelRemainderX -= wheelX
+                                                            wheelRemainderY -= wheelY
+                                                        }
+                                                    } else if (multiTouchMode == 2) {
+                                                        // Pinch maps to the familiar Ctrl+wheel zoom shortcut.
+                                                        zoomWheelRemainder += spanDelta * 2f
+                                                        val zoomWheel = (zoomWheelRemainder / 120f).toInt() * 120
+                                                        if (zoomWheel != 0) {
+                                                            client.keyDown("Ctrl")
+                                                            client.scroll(0, zoomWheel)
+                                                            client.keyUp("Ctrl")
+                                                            zoomWheelRemainder -= zoomWheel
+                                                        }
+                                                    }
+                                                }
+                                                previousCentroid = centroid
+                                                previousSpan = span
+                                            } else {
+                                                // Ignore the remaining finger after a two-finger gesture.
+                                                previousCentroid = null
+                                                previousSpan = null
+                                            }
+                                            event.changes.forEach { if (it.pressed) it.consume() }
+                                            if (pressed.isEmpty()) {
+                                                if (!multiTouchMoved) client.click("right")
+                                                break
+                                            }
+                                            continue
                                         }
-                                        break
+
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        val dx = change.position.x - previous.x
+                                        val dy = change.position.y - previous.y
+                                        accumulatedX += dx
+                                        accumulatedY += dy
+                                        val slop = viewConfiguration.touchSlop
+                                        if (!dragging && accumulatedX * accumulatedX + accumulatedY * accumulatedY > slop * slop) {
+                                            dragging = true
+                                            val firstX = accumulatedX
+                                            val firstY = accumulatedY
+                                            accumulatedX = 0f
+                                            accumulatedY = 0f
+                                            val heldMs = change.uptimeMillis - down.uptimeMillis
+                                            if (heldMs >= viewConfiguration.longPressTimeoutMillis && !latestHolding) {
+                                                client.mouseButton("left", true)
+                                                gestureOwnsLeftButton = true
+                                            }
+                                            client.mouseMove(firstX, firstY)
+                                        } else if (dragging) {
+                                            val heldMs = change.uptimeMillis - down.uptimeMillis
+                                            if (!gestureOwnsLeftButton && heldMs >= viewConfiguration.longPressTimeoutMillis && !latestHolding) {
+                                                client.mouseButton("left", true)
+                                                gestureOwnsLeftButton = true
+                                            }
+                                            if (dx != 0f || dy != 0f) client.mouseMove(dx, dy)
+                                        }
+                                        if (dragging) change.consume()
+                                        previous = change.position
+                                        if (!change.pressed) {
+                                            if (!dragging) {
+                                                val heldMs = change.uptimeMillis - down.uptimeMillis
+                                                client.click(if (heldMs >= viewConfiguration.longPressTimeoutMillis) "right" else "left")
+                                            }
+                                            break
+                                        }
                                     }
+                                } finally {
+                                    if (gestureOwnsLeftButton) client.mouseButton("left", false)
                                 }
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("MOVE POINTER", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text("Tap for left · hold for right click", color = MutedText, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text("LAPTOP TOUCHPAD", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("1 finger move/tap · 2 fingers scroll · pinch to zoom · 2-finger tap right-click", color = MutedText, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
@@ -700,7 +797,7 @@ private fun MousePanel(client: PhoneControllerClient) {
             MouseAction("Scroll ↑", Modifier.weight(1f)) { client.scroll(0, 120) }
             MouseAction("Scroll ↓", Modifier.weight(1f)) { client.scroll(0, -120) }
         }
-        Text("A long press sends a right click. Release drag before changing modes.", color = MutedText, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 3.dp))
+        Text("Hold then move to drag. Two-finger scroll, pinch-to-zoom, and two-finger right-click work on the pad.", color = MutedText, fontSize = 10.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 3.dp))
     }
 }
 
@@ -816,13 +913,13 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
             ) {
                 val width = maxWidth
                 val height = maxHeight
-                Text("L1", Modifier.offset(width * .09f, height * .055f), color = Color(0xFFFFAAA0), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                Text("R1", Modifier.offset(width * .89f, height * .055f), color = Color(0xFFFFAAA0), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                PadButtonAt(width, height, .18f, .12f, 42.dp, "LB", "LB", client, pill = true)
-                PadButtonAt(width, height, .82f, .12f, 42.dp, "RB", "RB", client, pill = true)
-                PadButtonAt(width, height, .44f, .15f, 36.dp, "VIEW", "Back", client, pill = true)
-                PadButtonAt(width, height, .56f, .15f, 36.dp, "MENU", "Start", client, pill = true)
-                PadButtonAt(width, height, .50f, .34f, 33.dp, "PC", "Guide", client, pill = true)
+                PadTriggerButtonAt(width, height, .18f, .08f, "LT", client, left = true, layoutKey = "LT")
+                PadTriggerButtonAt(width, height, .82f, .08f, "RT", client, left = false, layoutKey = "RT")
+                PadButtonAt(width, height, .18f, .18f, 42.dp, "LB", "LB", client, pill = true)
+                PadButtonAt(width, height, .82f, .18f, 42.dp, "RB", "RB", client, pill = true)
+                PadButtonAt(width, height, .44f, .20f, 36.dp, "VIEW", "Back", client, pill = true)
+                PadButtonAt(width, height, .56f, .20f, 36.dp, "MENU", "Start", client, pill = true)
+                PadButtonAt(width, height, .50f, .38f, 33.dp, "PC", "Guide", client, pill = true)
 
                 PadButtonAt(width, height, .20f, .32f, 37.dp, "▲", "Up", client)
                 PadButtonAt(width, height, .105f, .47f, 37.dp, "◀", "Left", client)
@@ -878,6 +975,58 @@ private fun MappingSelector(label: String, value: String, modifier: Modifier = M
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PadTriggerButtonAt(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, x: Float, y: Float, label: String, client: PhoneControllerClient, left: Boolean, layoutKey: String) {
+    val density = LocalDensity.current
+    val editor = LocalPadLayoutEditor.current
+    val position = editor.positions[layoutKey] ?: Offset(x, y)
+    val buttonWidth = 70.dp
+    val buttonHeight = 28.dp
+    val widthPx = with(density) { width.toPx() }
+    val heightPx = with(density) { height.toPx() }
+    val buttonWidthPx = with(density) { buttonWidth.toPx() }
+    val buttonHeightPx = with(density) { buttonHeight.toPx() }
+    var pressed by remember(left) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+
+    Box(
+        Modifier.offset(width * position.x - buttonWidth / 2, height * position.y - buttonHeight / 2)
+            .size(width = buttonWidth, height = buttonHeight).clip(shape)
+            .background(if (pressed) Color(0xFFFF746B) else Color(0xFF8F292E))
+            .border(if (editor.editing) 2.dp else 1.dp, if (editor.editing) Color(0xFFFFD89D) else Color(0xFFE95A50), shape)
+            .pointerInput(left, layoutKey, editor.editing, widthPx, heightPx) {
+                if (editor.editing) {
+                    var dragX = position.x
+                    var dragY = position.y
+                    val minX = buttonWidthPx / (2f * widthPx)
+                    val maxX = 1f - minX
+                    val minY = buttonHeightPx / (2f * heightPx)
+                    val maxY = 1f - minY
+                    detectDragGestures(onDragEnd = editor.save, onDragCancel = editor.save) { change, drag ->
+                        change.consume()
+                        dragX = (dragX + drag.x / widthPx).coerceIn(minX, maxX)
+                        dragY = (dragY + drag.y / heightPx).coerceIn(minY, maxY)
+                        editor.move(layoutKey, dragX, dragY)
+                    }
+                } else {
+                    detectTapGestures(onPress = {
+                        pressed = true
+                        try {
+                            client.padTriggerButton(left, true)
+                            tryAwaitRelease()
+                        } finally {
+                            client.padTriggerButton(left, false)
+                            pressed = false
+                        }
+                    })
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = .5.sp)
     }
 }
 

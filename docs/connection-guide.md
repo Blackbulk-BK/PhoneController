@@ -24,13 +24,15 @@ If the scan cannot find the PC, check that both devices are on the same private 
 4. Connect the phone to Windows with a data-capable USB cable and unlock it.
 5. Accept the **Allow USB debugging?** prompt. Choose the always-allow checkbox only for your own PC.
 6. In the desktop app, open **Phone Screen**, click **Scan devices**, select the device with state `device`, and click **Start mirroring**.
-7. Use the laptop's mouse and keyboard over the scrcpy screen. Use **Open separate** to move the same window out of the panel, and **Return here** to embed it again.
+7. Click inside the scrcpy screen to focus it, then use the laptop's mouse and keyboard to control the phone. Use **Open separate** to move the same window out of the panel, and **Return here** to embed it again.
+
+If taps or typing are ignored on a Redmi/Xiaomi phone, open **Developer options > USB debugging (Security settings)**, enable it, reboot the phone, and reconnect. This extra MIUI/HyperOS permission may be required for Android to allow injected mouse and keyboard input.
 
 ## Wireless ADB
 
 Wireless debugging availability and menus vary by Android version. On Android 11 or newer, connect the phone and PC to the same network, open **Developer options > Wireless debugging**, and choose **Pair device with pairing code**. Copy the pairing IP and port plus the six-digit pairing code into the Phone Screen tab and choose **Pair**. Then enter the separate connection IP and port shown on the Wireless debugging screen and choose **Connect**. Select the newly authorized device and start mirroring.
 
-ADB wireless debugging is separate from Phone Controller's six-digit control PIN. Turn Wireless debugging and USB debugging off after use, especially on public networks.
+ADB wireless debugging is separate from Phone Controller's six-digit control PIN. Turn Wireless debugging and USB debugging off after use, especially on public networks. The Phone Controller mouse panel also behaves like a laptop touchpad: one finger moves and taps the pointer, two fingers scroll, two-finger tap right-clicks, and hold-then-move drags.
 
 ## Android permission and privacy
 

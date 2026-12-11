@@ -46,6 +46,13 @@
 - In Android Wireless debugging, pair first using the pairing endpoint and pairing code; then connect separately using the connection endpoint.
 - The desktop **Phone Screen** status reports missing ADB/scrcpy tools, unauthorized devices, and failed commands.
 
+## Phone mirror does not respond to PC mouse or keyboard
+
+- Click inside the mirrored screen to give the embedded scrcpy window focus before typing or tapping.
+- Confirm the phone appears as authorized in ADB and that its screen is unlocked.
+- On Redmi/Xiaomi devices, enable **Developer options > USB debugging (Security settings)**, reboot, and reconnect. Android may require this additional vendor setting before allowing injected input.
+- The phone app's Mouse panel controls the PC cursor; scrcpy controls the phone screen. They are separate input paths.
+
 ## scrcpy does not start or the mirror disappears
 
 - Install a Windows build from the official scrcpy release page. Keep `scrcpy.exe` with its supporting files, or add it to `PATH`.
