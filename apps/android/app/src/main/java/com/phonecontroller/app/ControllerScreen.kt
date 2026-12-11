@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -110,7 +111,7 @@ fun ControllerScreen() {
             controller.isAppearanceLightNavigationBars = !dark
         }
     }
-    CompositionLocalProvider(LocalDensity provides density.copy(fontScale = density.fontScale * fontScale)) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * fontScale)) {
       MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalUiPalette provides palette, androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(fontFamily = typeface)) {
             ControllerScreenBody { showAppearance = true }

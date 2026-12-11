@@ -145,7 +145,7 @@ class LanDiscovery(context: Context, private val onUpdate: (DiscoveryState) -> U
                         val address = serviceInfo.host?.hostAddress?.substringBefore('%')
                         val port = serviceInfo.port
                         if (!address.isNullOrBlank() && port in 1..65535) {
-                            val fingerprint = serviceInfo.getAttribute("fp")?.toString(Charsets.UTF_8)?.uppercase().orEmpty()
+                            val fingerprint = serviceInfo.attributes?.get("fp")?.toString(Charsets.UTF_8)?.uppercase().orEmpty()
                             val pc = DiscoveredPc(
                                 serviceInfo.serviceName?.ifBlank { "Phone Controller PC" } ?: "Phone Controller PC",
                                 address,
