@@ -6,7 +6,9 @@ namespace PhoneController.Desktop;
 
 internal sealed record MirrorDevice(string Serial, string Model, string Product, string State)
 {
-    public string LinkType => Serial.Contains(':') ? "Wi-Fi" : "USB";
+    // ADB uses both host:port serials and DNS-SD aliases such as
+    // adb-<serial>-<key>._adb-tls-connect._tcp for wireless devices.
+    public string LinkType => Serial.Contains(':') || Serial.StartsWith("adb-", StringComparison.OrdinalIgnoreCase) ? "Wi-Fi" : "USB";
     public override string ToString() => $"{Model} · {LinkType} · {State} · {Serial}";
 }
 
@@ -48,17 +50,23 @@ internal sealed class ScreenMirrorService : IDisposable
         {
             devices = (await Task.WhenAll(devices.Select(async device =>
             {
-                if (!device.Model.Equals("Android device", StringComparison.OrdinalIgnoreCase)) return device;
                 try
                 {
-                    var properties = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.model"], TimeSpan.FromSeconds(4), cancellationToken);
-                    var model = properties.Output.Trim().Replace('_', ' ');
-                    if (model.Length == 0)
+                    var model = device.Model;
+                    if (model.Equals("Android device", StringComparison.OrdinalIgnoreCase))
                     {
-                        properties = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.marketname"], TimeSpan.FromSeconds(4), cancellationToken);
+                        var properties = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.model"], TimeSpan.FromSeconds(4), cancellationToken);
                         model = properties.Output.Trim().Replace('_', ' ');
                     }
-                    return model.Length == 0 ? device : device with { Model = model };
+
+                    // `adb devices -l` often exposes a hardware code (for example,
+                    // 22120RN86G) instead of the retail model name. Prefer Android's
+                    // market name while retaining the code for exact identification.
+                    var market = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.marketname"], TimeSpan.FromSeconds(4), cancellationToken);
+                    var friendlyName = market.Output.Trim().Replace('_', ' ');
+                    if (friendlyName.Length > 0 && !friendlyName.Equals(model, StringComparison.OrdinalIgnoreCase))
+                        return device with { Model = model.Length > 0 && !model.Equals("Android device", StringComparison.OrdinalIgnoreCase) ? $"{friendlyName} ({model})" : friendlyName };
+                    return model.Length > 0 && !model.Equals("Android device", StringComparison.OrdinalIgnoreCase) ? device with { Model = model } : device;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch { return device; }
