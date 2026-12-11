@@ -6,6 +6,8 @@
 - **Android phone:** Android 8.0 or newer. Install `PhoneController.apk` from [GitHub Releases](https://github.com/Blackbulk-BK/PhoneController/releases).
 - Put both devices on the same private Wi-Fi for controller pairing. Follow the [connection guide](connection-guide.md).
 
+On Xiaomi/Redmi phones, ADB may return `INSTALL_FAILED_USER_RESTRICTED` when USB app installation is disabled. Xiaomi documents the setting at **Settings > Apps > Permissions > Install via USB**; follow the phone's on-screen instructions. See the [Xiaomi HyperOS guide](https://gl123.alsgp0.mi-fds.com/gl123/Generic%20User%20Guide%20for%20HyperOS/Generic%20User%20Guide%20for%20HyperOS%20%28final%E4%BA%A4%E4%BB%98%29_1.11%E6%9B%B4%E6%96%B0.pdf#page=143). Do not remove an installed version until the replacement install is allowed to complete.
+
 The published apps do not require Android Studio, a Java or .NET SDK, Node.js, ADB, or scrcpy merely to pair and use the controller. The extra tools below are only needed for the features that use them.
 
 ## Optional Windows features
@@ -63,6 +65,6 @@ Use `npm run build` for a production build.
 
 ## Continuous integration and release files
 
-GitHub Actions builds the Android APK, Windows desktop ZIP, and web interface on pushes and pull requests. A tag beginning with `v` publishes the APK and Windows ZIP to GitHub Releases. CI-generated Android APKs use a debug signing key; Android may require removing an app signed by a different debug key before installing the new APK. Uninstalling removes local preferences, so export or record any customized layout settings first if Android reports a signature mismatch.
+GitHub Actions builds the Android APK, Windows desktop ZIP, and web interface on pushes and pull requests. A tag beginning with `v` publishes the APK and Windows ZIP to GitHub Releases. CI-generated Android APKs use a debug signing key; a later build may have a different key. Android can require removing an app signed by a different debug key before installing the replacement. Uninstalling removes local preferences, so export or record any customized layout settings first if Android reports a signature mismatch.
 
 For pairing steps, mirroring and controls, see the [connection guide](connection-guide.md). For input, driver, discovery, and mirroring problems, see [troubleshooting](troubleshooting.md).

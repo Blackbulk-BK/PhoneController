@@ -43,6 +43,11 @@
 - ViGEmBus has been archived by its maintainer and is no longer actively maintained. The project does not install the driver automatically. Keyboard and mouse do not depend on it.
 - In the phone gamepad, use **Edit layout** to reposition or resize controls. **Reset** restores the default positions and scale.
 
+## Android APK installation is blocked
+
+- On Xiaomi/Redmi devices, `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user` can mean USB installation is blocked by the phone. Xiaomi documents **Settings > Apps > Permissions > Install via USB** in its [HyperOS guide](https://gl123.alsgp0.mi-fds.com/gl123/Generic%20User%20Guide%20for%20HyperOS/Generic%20User%20Guide%20for%20HyperOS%20%28final%E4%BA%A4%E4%BB%98%29_1.11%E6%9B%B4%E6%96%B0.pdf#page=143).
+- Accept the installation request on the phone if Android displays one. Do not uninstall the current version until the replacement is ready to install; uninstalling removes saved layouts and appearance preferences.
+
 ## ADB does not list the phone
 
 - Install Android Platform Tools and confirm that `adb.exe` is on `PATH` or under `ANDROID_SDK_ROOT` / `ANDROID_HOME`.
