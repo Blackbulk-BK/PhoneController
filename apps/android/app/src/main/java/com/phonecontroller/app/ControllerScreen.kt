@@ -859,6 +859,7 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
     var turboDelay by remember { mutableFloatStateOf(preferences.getInt("pad-turbo-delay", 240).toFloat().coerceIn(80f, 600f)) }
     var analogDpad by remember { mutableStateOf(preferences.getBoolean("pad-analog-dpad", false)) }
     var dpadSensitivity by remember { mutableFloatStateOf(preferences.getFloat("pad-dpad-sensitivity", 1f).coerceIn(.5f, 1.5f)) }
+    var rightStickSensitivity by remember { mutableFloatStateOf(preferences.getFloat("pad-right-stick-sensitivity", 1f).coerceIn(.5f, 3f)) }
     val savePositions = {
         val data = encodeJsonObject {
             beginObject()
@@ -907,8 +908,8 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
                 Text(if (editing) "Done editing" else "Edit layout", fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = {
-                positions = PadDefaultPositions; mappings = emptyMap(); scale = 1f; opacity = .9f; turbo = false; turboDelay = 240f; analogDpad = false; dpadSensitivity = 1f
-                preferences.edit().remove("pad-layout").remove("pad-mappings").putFloat("pad-scale", 1f).putFloat("pad-opacity", .9f).putBoolean("pad-turbo", false).putInt("pad-turbo-delay", 240).putBoolean("pad-analog-dpad", false).putFloat("pad-dpad-sensitivity", 1f).apply()
+                positions = PadDefaultPositions; mappings = emptyMap(); scale = 1f; opacity = .9f; turbo = false; turboDelay = 240f; analogDpad = false; dpadSensitivity = 1f; rightStickSensitivity=1f
+                preferences.edit().remove("pad-layout").remove("pad-mappings").putFloat("pad-scale", 1f).putFloat("pad-opacity", .9f).putBoolean("pad-turbo", false).putInt("pad-turbo-delay", 240).putBoolean("pad-analog-dpad", false).putFloat("pad-dpad-sensitivity", 1f).putFloat("pad-right-stick-sensitivity",1f).apply()
             }) { Text("Reset", color = MutedText) }
         }
         if (editing) {
@@ -928,6 +929,8 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
                         Text("Analog D-pad → left stick", color = PrimaryText, fontSize = 10.sp)
                     }
                     if (analogDpad) { Text("D-pad sensitivity", color = MutedText, fontSize = 10.sp); Slider(value = dpadSensitivity, onValueChange = { dpadSensitivity=it; preferences.edit().putFloat("pad-dpad-sensitivity",it).apply() }, valueRange=.5f..1.5f, colors=SliderDefaults.colors(thumbColor=Mint,activeTrackColor=Mint)) }
+                    Text("Right-stick sensitivity · ${"%.1f".format(rightStickSensitivity)}×", color=MutedText, fontSize=10.sp)
+                    Slider(rightStickSensitivity,{rightStickSensitivity=it;preferences.edit().putFloat("pad-right-stick-sensitivity",it).apply()},valueRange=.5f..3f,colors=SliderDefaults.colors(thumbColor=Mint,activeTrackColor=Mint))
                     Text("FACE BUTTON MAPPINGS", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         listOf("A", "B", "X", "Y").forEach { name ->
@@ -970,7 +973,7 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
                 PadButtonAt(width, height, .80f, .62f, 41.dp, "A", mappings["A"] ?: "A", client, layoutKey = "A")
 
                 StickControl("L3", "left", client, Modifier.offset(width * .38f - (27.dp*scale), height * .84f - (27.dp*scale)), 54.dp*scale)
-                StickControl("R3", "right", client, Modifier.offset(width * .62f - (27.dp*scale), height * .84f - (27.dp*scale)), 54.dp*scale)
+                StickControl("R3", "right", client, Modifier.offset(width * .62f - (27.dp*scale), height * .84f - (27.dp*scale)), 54.dp*scale, rightStickSensitivity)
                 Text("D-PAD", Modifier.offset(width * .13f, height * .76f), color = Color(0xFFB6A7AD), fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
                 Text("ABXY", Modifier.offset(width * .77f, height * .76f), color = Color(0xFFB6A7AD), fontSize = 7.sp, fontWeight = FontWeight.Bold, letterSpacing = .6.sp)
             }
@@ -1031,6 +1034,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
     var sizeScale by remember { mutableFloatStateOf(prefs.getFloat("roblox-size", 1f).coerceIn(.75f,1.4f)) }
     var opacity by remember { mutableFloatStateOf(prefs.getFloat("roblox-opacity", .88f).coerceIn(.25f,1f)) }
     var cameraMapping by remember { mutableStateOf(prefs.getString("roblox-camera-map", "Mouse")?.takeIf { it == "Mouse" || it == "Right Stick" } ?: "Mouse") }
+    var cameraSensitivity by remember { mutableFloatStateOf(prefs.getFloat("roblox-camera-sensitivity",1.4f).coerceIn(.5f,3f)) }
     fun persistPositions() {
         val value = encodeJsonObject { beginObject(); positions.forEach { (key, point) -> name(key); beginObject(); name("x").value(point.x.toDouble()); name("y").value(point.y.toDouble()); endObject() }; endObject() }
         prefs.edit().putString("roblox-layout", value).apply()
@@ -1042,7 +1046,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { editing = !editing; if(!editing) persistPositions() }, colors = ButtonDefaults.buttonColors(containerColor = if(editing) Mint else PanelRaised, contentColor = if(editing) Ink else PrimaryText)) { Text(if(editing) "Done" else "Edit layout") }
-            TextButton(onClick = { positions=RobloxControlDefaults; mappings=RobloxControlDefaults.keys.associateWith{it}; sizeScale=1f; opacity=.88f; cameraMapping="Mouse"; prefs.edit().remove("roblox-layout").remove("roblox-keys").remove("roblox-camera-map").putFloat("roblox-size",1f).putFloat("roblox-opacity",.88f).apply() }) { Text("Reset") }
+            TextButton(onClick = { positions=RobloxControlDefaults; mappings=RobloxControlDefaults.keys.associateWith{it}; sizeScale=1f; opacity=.88f; cameraMapping="Mouse"; cameraSensitivity=1.4f; prefs.edit().remove("roblox-layout").remove("roblox-keys").remove("roblox-camera-map").remove("roblox-camera-sensitivity").putFloat("roblox-size",1f).putFloat("roblox-opacity",.88f).apply() }) { Text("Reset") }
         }
         if(editing) {
             Surface(color=Panel, shape=RoundedCornerShape(14.dp)) {
@@ -1056,6 +1060,8 @@ private fun RobloxPanel(client: PhoneControllerClient) {
                         listOf("W","A","S","D","Shift","Space").forEach { key -> KeyMappingSelector(key, mappings[key] ?: key, Modifier.weight(1f)) { target -> mappings=mappings+(key to target); prefs.edit().putString("roblox-keys", encodeJsonObject { beginObject(); mappings.forEach { (k,v)->name(k).value(v) }; endObject() }).apply() } }
                     }
                     CameraMappingSelector(cameraMapping,Modifier.fillMaxWidth()) { cameraMapping=it; prefs.edit().putString("roblox-camera-map",it).apply() }
+                    Text("Camera sensitivity · ${"%.1f".format(cameraSensitivity)}×",color=MutedText,fontSize=10.sp)
+                    Slider(cameraSensitivity,{cameraSensitivity=it;prefs.edit().putFloat("roblox-camera-sensitivity",it).apply()},valueRange=.5f..3f)
                 }
             }
         }
@@ -1064,7 +1070,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
             listOf("W","A","S","D","Shift","Space").forEach { key ->
                 RobloxKeyAt(w,h,positions[key]?:RobloxControlDefaults.getValue(key),key,mappings[key]?:key,40.dp*sizeScale,opacity,editing,client,{x,y->move(key,x,y)})
             }
-            RobloxCameraAt(w,h,positions["Camera"]?:RobloxControlDefaults.getValue("Camera"),118.dp*sizeScale,opacity,editing,client,cameraMapping,{x,y->move("Camera",x,y)})
+            RobloxCameraAt(w,h,positions["Camera"]?:RobloxControlDefaults.getValue("Camera"),118.dp*sizeScale,opacity,editing,client,cameraMapping,cameraSensitivity,{x,y->move("Camera",x,y)})
             if(editing) Text("Drag controls · WASD left · camera right",Modifier.align(Alignment.TopCenter).padding(top=10.dp),color=MutedText,fontSize=10.sp)
         }
         Text("Tap a key or hold it while moving. Drag the right joystick to move the PC mouse for Roblox camera control.",color=MutedText,fontSize=10.sp,lineHeight=15.sp)
@@ -1082,10 +1088,10 @@ private fun RobloxKeyAt(width: androidx.compose.ui.unit.Dp,height: androidx.comp
 }
 
 @Composable
-private fun RobloxCameraAt(width:androidx.compose.ui.unit.Dp,height:androidx.compose.ui.unit.Dp,center:Offset,size:androidx.compose.ui.unit.Dp,opacity:Float,editing:Boolean,client:PhoneControllerClient,mapping:String,onMove:(Float,Float)->Unit) {
+private fun RobloxCameraAt(width:androidx.compose.ui.unit.Dp,height:androidx.compose.ui.unit.Dp,center:Offset,size:androidx.compose.ui.unit.Dp,opacity:Float,editing:Boolean,client:PhoneControllerClient,mapping:String,sensitivity:Float,onMove:(Float,Float)->Unit) {
     val density=LocalDensity.current; val widthPx=with(density){width.toPx()}; val heightPx=with(density){height.toPx()}; val sizePx=with(density){size.toPx()}
     var knob by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.offset(width*center.x-size/2,height*center.y-size/2).size(size).clip(CircleShape).background(Color(0xFF42454D).copy(alpha=opacity)).border(2.dp,Color.White.copy(alpha=opacity),CircleShape).pointerInput(editing,widthPx,heightPx,sizePx,mapping){ if(editing){var px=center.x;var py=center.y;detectDragGestures { change,drag->change.consume();px=(px+drag.x/widthPx).coerceIn(sizePx/(2*widthPx),1-sizePx/(2*widthPx));py=(py+drag.y/heightPx).coerceIn(sizePx/(2*heightPx),1-sizePx/(2*heightPx));onMove(px,py)}} else detectDragGestures(onDragStart={knob=Offset.Zero},onDragEnd={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)},onDragCancel={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)}){change,drag->change.consume();val densityScale=density.density;knob=Offset((knob.x+drag.x/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f),(knob.y+drag.y/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f));if(mapping=="Mouse")client.mouseMove(drag.x*1.4f,drag.y*1.4f)else client.padAxes("right",knob.x/(sizePx/densityScale*.28f),-knob.y/(sizePx/densityScale*.28f))} },contentAlignment=Alignment.Center){ Box(Modifier.offset(knob.x.dp,knob.y.dp).size(size*.42f).clip(CircleShape).background(Color(0xFFD7D7DA).copy(alpha=opacity))) }
+    Box(Modifier.offset(width*center.x-size/2,height*center.y-size/2).size(size).clip(CircleShape).background(Color(0xFF42454D).copy(alpha=opacity)).border(2.dp,Color.White.copy(alpha=opacity),CircleShape).pointerInput(editing,widthPx,heightPx,sizePx,mapping,sensitivity){ if(editing){var px=center.x;var py=center.y;detectDragGestures { change,drag->change.consume();px=(px+drag.x/widthPx).coerceIn(sizePx/(2*widthPx),1-sizePx/(2*widthPx));py=(py+drag.y/heightPx).coerceIn(sizePx/(2*heightPx),1-sizePx/(2*heightPx));onMove(px,py)}} else detectDragGestures(onDragStart={knob=Offset.Zero},onDragEnd={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)},onDragCancel={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)}){change,drag->change.consume();val densityScale=density.density;knob=Offset((knob.x+drag.x/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f),(knob.y+drag.y/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f));if(mapping=="Mouse")client.mouseMove(drag.x*sensitivity,drag.y*sensitivity)else client.padAxes("right",(knob.x/(sizePx/densityScale*.28f)*sensitivity).coerceIn(-1f,1f),(-knob.y/(sizePx/densityScale*.28f)*sensitivity).coerceIn(-1f,1f))} },contentAlignment=Alignment.Center){ Box(Modifier.offset(knob.x.dp,knob.y.dp).size(size*.42f).clip(CircleShape).background(Color(0xFFD7D7DA).copy(alpha=opacity))) }
 }
 
 @Composable
@@ -1273,7 +1279,7 @@ private fun PadButtonAt(width: androidx.compose.ui.unit.Dp, height: androidx.com
 }
 
 @Composable
-private fun StickControl(label: String, side: String, client: PhoneControllerClient, modifier: Modifier = Modifier, diameter: androidx.compose.ui.unit.Dp = 132.dp) {
+private fun StickControl(label: String, side: String, client: PhoneControllerClient, modifier: Modifier = Modifier, diameter: androidx.compose.ui.unit.Dp = 132.dp, sensitivity:Float=1f) {
     var axis by remember(side) { mutableStateOf(Offset.Zero) }
     val pressButton = if (side == "left") "LeftStick" else "RightStick"
     val haptics = LocalHapticFeedback.current
@@ -1290,7 +1296,7 @@ private fun StickControl(label: String, side: String, client: PhoneControllerCli
                         val length = kotlin.math.sqrt(x * x + y * y)
                         if (length > 1f) { x /= length; y /= length }
                         axis = Offset(x, y)
-                        client.padAxes(side, x, y)
+                        client.padAxes(side, (x*sensitivity).coerceIn(-1f,1f), (y*sensitivity).coerceIn(-1f,1f))
                     }
                     detectDragGestures(
                         onDragStart = ::moveTo,
