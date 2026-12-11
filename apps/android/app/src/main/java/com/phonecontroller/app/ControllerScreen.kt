@@ -1030,6 +1030,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
     var editing by remember { mutableStateOf(false) }
     var sizeScale by remember { mutableFloatStateOf(prefs.getFloat("roblox-size", 1f).coerceIn(.75f,1.4f)) }
     var opacity by remember { mutableFloatStateOf(prefs.getFloat("roblox-opacity", .88f).coerceIn(.25f,1f)) }
+    var cameraMapping by remember { mutableStateOf(prefs.getString("roblox-camera-map", "Mouse")?.takeIf { it == "Mouse" || it == "Right Stick" } ?: "Mouse") }
     fun persistPositions() {
         val value = encodeJsonObject { beginObject(); positions.forEach { (key, point) -> name(key); beginObject(); name("x").value(point.x.toDouble()); name("y").value(point.y.toDouble()); endObject() }; endObject() }
         prefs.edit().putString("roblox-layout", value).apply()
@@ -1041,7 +1042,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { editing = !editing; if(!editing) persistPositions() }, colors = ButtonDefaults.buttonColors(containerColor = if(editing) Mint else PanelRaised, contentColor = if(editing) Ink else PrimaryText)) { Text(if(editing) "Done" else "Edit layout") }
-            TextButton(onClick = { positions=RobloxControlDefaults; mappings=RobloxControlDefaults.keys.associateWith{it}; sizeScale=1f; opacity=.88f; prefs.edit().remove("roblox-layout").remove("roblox-keys").putFloat("roblox-size",1f).putFloat("roblox-opacity",.88f).apply() }) { Text("Reset") }
+            TextButton(onClick = { positions=RobloxControlDefaults; mappings=RobloxControlDefaults.keys.associateWith{it}; sizeScale=1f; opacity=.88f; cameraMapping="Mouse"; prefs.edit().remove("roblox-layout").remove("roblox-keys").remove("roblox-camera-map").putFloat("roblox-size",1f).putFloat("roblox-opacity",.88f).apply() }) { Text("Reset") }
         }
         if(editing) {
             Surface(color=Panel, shape=RoundedCornerShape(14.dp)) {
@@ -1054,6 +1055,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(2.dp)) {
                         listOf("W","A","S","D","Shift","Space").forEach { key -> KeyMappingSelector(key, mappings[key] ?: key, Modifier.weight(1f)) { target -> mappings=mappings+(key to target); prefs.edit().putString("roblox-keys", encodeJsonObject { beginObject(); mappings.forEach { (k,v)->name(k).value(v) }; endObject() }).apply() } }
                     }
+                    CameraMappingSelector(cameraMapping,Modifier.fillMaxWidth()) { cameraMapping=it; prefs.edit().putString("roblox-camera-map",it).apply() }
                 }
             }
         }
@@ -1062,7 +1064,7 @@ private fun RobloxPanel(client: PhoneControllerClient) {
             listOf("W","A","S","D","Shift","Space").forEach { key ->
                 RobloxKeyAt(w,h,positions[key]?:RobloxControlDefaults.getValue(key),key,mappings[key]?:key,40.dp*sizeScale,opacity,editing,client,{x,y->move(key,x,y)})
             }
-            RobloxCameraAt(w,h,positions["Camera"]?:RobloxControlDefaults.getValue("Camera"),118.dp*sizeScale,opacity,editing,client,{x,y->move("Camera",x,y)})
+            RobloxCameraAt(w,h,positions["Camera"]?:RobloxControlDefaults.getValue("Camera"),118.dp*sizeScale,opacity,editing,client,cameraMapping,{x,y->move("Camera",x,y)})
             if(editing) Text("Drag controls · WASD left · camera right",Modifier.align(Alignment.TopCenter).padding(top=10.dp),color=MutedText,fontSize=10.sp)
         }
         Text("Tap a key or hold it while moving. Drag the right joystick to move the PC mouse for Roblox camera control.",color=MutedText,fontSize=10.sp,lineHeight=15.sp)
@@ -1080,10 +1082,16 @@ private fun RobloxKeyAt(width: androidx.compose.ui.unit.Dp,height: androidx.comp
 }
 
 @Composable
-private fun RobloxCameraAt(width:androidx.compose.ui.unit.Dp,height:androidx.compose.ui.unit.Dp,center:Offset,size:androidx.compose.ui.unit.Dp,opacity:Float,editing:Boolean,client:PhoneControllerClient,onMove:(Float,Float)->Unit) {
+private fun RobloxCameraAt(width:androidx.compose.ui.unit.Dp,height:androidx.compose.ui.unit.Dp,center:Offset,size:androidx.compose.ui.unit.Dp,opacity:Float,editing:Boolean,client:PhoneControllerClient,mapping:String,onMove:(Float,Float)->Unit) {
     val density=LocalDensity.current; val widthPx=with(density){width.toPx()}; val heightPx=with(density){height.toPx()}; val sizePx=with(density){size.toPx()}
     var knob by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.offset(width*center.x-size/2,height*center.y-size/2).size(size).clip(CircleShape).background(Color(0xFF42454D).copy(alpha=opacity)).border(2.dp,Color.White.copy(alpha=opacity),CircleShape).pointerInput(editing,widthPx,heightPx,sizePx){ if(editing){var px=center.x;var py=center.y;detectDragGestures { change,drag->change.consume();px=(px+drag.x/widthPx).coerceIn(sizePx/(2*widthPx),1-sizePx/(2*widthPx));py=(py+drag.y/heightPx).coerceIn(sizePx/(2*heightPx),1-sizePx/(2*heightPx));onMove(px,py)}} else detectDragGestures(onDragStart={knob=Offset.Zero},onDragEnd={knob=Offset.Zero},onDragCancel={knob=Offset.Zero}){change,drag->change.consume();val densityScale=density.density;knob=Offset((knob.x+drag.x/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f),(knob.y+drag.y/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f));client.mouseMove(drag.x*1.4f,drag.y*1.4f)} },contentAlignment=Alignment.Center){ Box(Modifier.offset(knob.x.dp,knob.y.dp).size(size*.42f).clip(CircleShape).background(Color(0xFFD7D7DA).copy(alpha=opacity))) }
+    Box(Modifier.offset(width*center.x-size/2,height*center.y-size/2).size(size).clip(CircleShape).background(Color(0xFF42454D).copy(alpha=opacity)).border(2.dp,Color.White.copy(alpha=opacity),CircleShape).pointerInput(editing,widthPx,heightPx,sizePx,mapping){ if(editing){var px=center.x;var py=center.y;detectDragGestures { change,drag->change.consume();px=(px+drag.x/widthPx).coerceIn(sizePx/(2*widthPx),1-sizePx/(2*widthPx));py=(py+drag.y/heightPx).coerceIn(sizePx/(2*heightPx),1-sizePx/(2*heightPx));onMove(px,py)}} else detectDragGestures(onDragStart={knob=Offset.Zero},onDragEnd={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)},onDragCancel={knob=Offset.Zero;if(mapping=="Right Stick")client.padAxes("right",0f,0f)}){change,drag->change.consume();val densityScale=density.density;knob=Offset((knob.x+drag.x/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f),(knob.y+drag.y/densityScale).coerceIn(-sizePx/densityScale*.28f,sizePx/densityScale*.28f));if(mapping=="Mouse")client.mouseMove(drag.x*1.4f,drag.y*1.4f)else client.padAxes("right",knob.x/(sizePx/densityScale*.28f),-knob.y/(sizePx/densityScale*.28f))} },contentAlignment=Alignment.Center){ Box(Modifier.offset(knob.x.dp,knob.y.dp).size(size*.42f).clip(CircleShape).background(Color(0xFFD7D7DA).copy(alpha=opacity))) }
+}
+
+@Composable
+private fun CameraMappingSelector(value:String,modifier:Modifier=Modifier,onSelect:(String)->Unit){
+    var expanded by remember{mutableStateOf(false)}
+    Row(modifier,verticalAlignment=Alignment.CenterVertically){Text("Camera joystick output",color=MutedText,fontSize=10.sp,modifier=Modifier.weight(1f));Box{TextButton(onClick={expanded=true}){Text(value,color=PrimaryText,fontSize=10.sp)};DropdownMenu(expanded,onDismissRequest={expanded=false}){listOf("Mouse","Right Stick").forEach{item->DropdownMenuItem(text={Text(item)},onClick={onSelect(item);expanded=false})}}}}
 }
 
 @Composable
