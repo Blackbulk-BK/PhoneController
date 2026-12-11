@@ -96,6 +96,8 @@ internal sealed class ControllerHost : IAsyncDisposable
             ContentRootPath = AppContext.BaseDirectory
         });
         builder.Logging.ClearProviders();
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.Logging.AddProvider(new HostFileLoggerProvider());
         builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Any, Port, listen => listen.UseHttps(_tlsCertificate)));
 
         var app = builder.Build();
@@ -355,7 +357,23 @@ internal sealed class ControllerHost : IAsyncDisposable
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2));
+        var usages = new OidCollection { new("1.3.6.1.5.5.7.3.1") };
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages, critical: false));
+        using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2));
+        var pfx = generated.Export(X509ContentType.Pfx);
+        try
+        {
+            // Re-import as an independent ephemeral key so disposing the temporary RSA
+            // instance cannot invalidate the private key Kestrel uses for TLS handshakes.
+            // Windows Schannel cannot serve TLS with ephemeral private keys. UserKeySet
+            // creates a short-lived profile key container that X509Certificate2 removes
+            // when the certificate is disposed at application shutdown.
+            return new X509Certificate2(pfx, (string?)null, X509KeyStorageFlags.UserKeySet);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pfx);
+        }
     }
 
     private static string CleanDeviceLabel(JsonElement root, string property, string fallback)
@@ -460,5 +478,32 @@ internal sealed class ControllerHost : IAsyncDisposable
             _app = null;
         }
         _tlsCertificate.Dispose();
+    }
+}
+
+internal sealed class HostFileLoggerProvider : ILoggerProvider
+{
+    private static readonly object Sync = new();
+    private static readonly string LogPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneController", "logs", "host.log");
+
+    public ILogger CreateLogger(string categoryName) => new HostFileLogger(categoryName);
+    public void Dispose() { }
+
+    private sealed class HostFileLogger(string category) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel)) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+                var message = $"{DateTimeOffset.Now:O} [{logLevel}] {category}: {formatter(state, exception)}{Environment.NewLine}{exception}{Environment.NewLine}";
+                lock (Sync) File.AppendAllText(LogPath, message);
+            }
+            catch { }
+        }
     }
 }

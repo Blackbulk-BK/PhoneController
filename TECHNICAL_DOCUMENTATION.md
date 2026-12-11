@@ -12,13 +12,13 @@ No extra language was added solely to increase the stack. Kotlin and C# match th
 
 ## Pairing and network security
 
-At each desktop process start, Kestrel creates an in-memory self-signed certificate. The desktop publishes its SHA-256 certificate fingerprint in the Phone Controller DNS-SD TXT record. Android uses that fingerprint as its trust anchor and also checks an eight-character verification code with the user before submitting the PIN. Manual-IP pairing requires the user to paste the desktop fingerprint.
+At each desktop process start, Kestrel creates a self-signed certificate. Its private key uses a temporary current-user key container because Windows Schannel does not support ephemeral keys for a TLS server; disposing the certificate at shutdown removes that key container. The desktop publishes its SHA-256 certificate fingerprint in the Phone Controller DNS-SD TXT record. Android uses that fingerprint as its trust anchor and also checks an eight-character verification code with the user before submitting the PIN. Manual-IP pairing requires the user to paste the desktop fingerprint.
 
 The PIN is generated with a cryptographically secure random number generator, expires after five minutes, is checked in constant time, and is rate-limited to five incorrect attempts per source IP per five-minute lockout. The desktop shows the phone's reported device name/model and source address and requires explicit approval. A successful approval rotates the PIN. The active socket can be aborted from the desktop; a new session needs a new approval.
 
 TLS protects control traffic from passive observation. The current release does not use mutual TLS, persist Android client identities, or maintain a remembered-device revocation list. The per-session PIN and desktop approval identify and authorize each controller session. DNS-SD is local-network discovery and is not a replacement for verifying the short code on both screens. Keep the listener on a private network.
 
-The certificate is generated in memory and changes when the desktop app restarts. Android's scan obtains the current pin automatically. A manual-IP user must copy the current pin each time.
+The certificate changes when the desktop app restarts. Android's scan obtains the current fingerprint automatically. A manual-IP user must copy the current fingerprint each time. TLS/Kestrel warnings are written to `%LOCALAPPDATA%\PhoneController\logs\host.log`.
 
 ## Input paths and crash findings
 

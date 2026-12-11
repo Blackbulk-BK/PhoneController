@@ -8,6 +8,12 @@
 - If discovery still fails, use the desktop's PC IP and TLS fingerprint in the Android app. The app does not expose a port field.
 - Some older Android versions need Wi-Fi multicast reception for DNS-SD. The app requests it during its eight-second scan.
 
+## The desktop says HOST ERROR or pairing fails immediately
+
+- Install the current Windows download from the GitHub release page. Version 1.2.1 fixes a Windows Schannel TLS server-key issue that could close connections before pairing.
+- Allow Phone Controller through Windows Firewall on private networks only. If another copy was already running, close it and reopen the current app.
+- Check `%LOCALAPPDATA%\PhoneController\logs\host.log` for Kestrel TLS errors and `app.log` for desktop exceptions.
+
 ## The PIN is rejected or expired
 
 - Read the currently shown PIN from the desktop. It expires after five minutes and changes after a successful pairing.

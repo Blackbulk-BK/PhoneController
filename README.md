@@ -1,5 +1,7 @@
 # Phone Controller
 
+**Downloads:** [Android APK](https://github.com/Blackbulk-BK/PhoneController/releases/latest/download/PhoneController.apk) · [Windows desktop ZIP](https://github.com/Blackbulk-BK/PhoneController/releases/latest/download/PhoneController-Windows.zip) · [All releases](https://github.com/Blackbulk-BK/PhoneController/releases)
+
 Phone Controller is a Windows desktop host and Android remote control app for keyboard, mouse, and virtual gamepad input over a local network. The desktop app also includes real Android screen mirroring through ADB and scrcpy.
 
 ## Download and install
