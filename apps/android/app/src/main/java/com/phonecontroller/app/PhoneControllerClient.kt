@@ -1,5 +1,6 @@
 package com.phonecontroller.app
 
+import android.util.JsonWriter
 import android.os.Handler
 import android.os.Looper
 import okhttp3.HttpUrl
@@ -9,8 +10,8 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import org.json.JSONArray
 import org.json.JSONObject
+import java.io.StringWriter
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.MessageDigest
@@ -24,6 +25,15 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLException
 
 private const val DEFAULT_PORT = 8765
+
+internal fun encodeJsonObject(write: JsonWriter.() -> Unit): String {
+    val output = StringWriter()
+    JsonWriter(output).apply {
+        write()
+        flush()
+    }
+    return output.toString()
+}
 
 enum class ConnectionPhase { IDLE, CONNECTING, WAITING_FOR_APPROVAL, CONNECTED, ERROR, DISCONNECTED }
 
@@ -62,7 +72,14 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
             pendingMouseY = 0f
             delta
         }
-        if (dx != 0f || dy != 0f) send(JSONObject().put("type", "mouse").put("action", "move").put("dx", dx).put("dy", dy))
+        if (dx != 0f || dy != 0f) sendJson {
+            beginObject()
+            name("type").value("mouse")
+            name("action").value("move")
+            name("dx").value(dx.toDouble())
+            name("dy").value(dy.toDouble())
+            endObject()
+        }
     }
     private val padFlush = Runnable {
         synchronized(lock) {
@@ -120,12 +137,15 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
                 webSocket.cancel()
                 return
             }
-            val pairRequest = JSONObject()
-                .put("type", "pair")
-                .put("code", pin)
-                .put("deviceName", android.os.Build.MODEL ?: "Android phone")
-                .put("deviceModel", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
-            if (!webSocket.send(pairRequest.toString())) {
+            val pairRequest = encodeJsonObject {
+                beginObject()
+                name("type").value("pair")
+                name("code").value(pin)
+                name("deviceName").value(android.os.Build.MODEL ?: "Android phone")
+                name("deviceModel").value("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim())
+                endObject()
+            }
+            if (!webSocket.send(pairRequest)) {
                 publishFor(attempt, ConnectionState(ConnectionPhase.ERROR, "Could not send the PIN. Tap connect to try again."))
                 webSocket.cancel()
                 return
@@ -261,10 +281,12 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         }
     }
 
-    private fun send(message: JSONObject) {
+    private fun sendJson(write: JsonWriter.() -> Unit) = send(encodeJsonObject(write))
+
+    private fun send(message: String) {
         if (!state.connected) return
         val active = socket ?: return
-        val accepted = try { active.send(message.toString()) } catch (_: Exception) { false }
+        val accepted = try { active.send(message) } catch (_: Exception) { false }
         if (!accepted) {
             active.cancel()
             synchronized(lock) { if (socket === active) socket = null }
@@ -274,7 +296,12 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
 
     fun typeText(value: String) {
         if (value.isEmpty()) return
-        send(JSONObject().put("type", "text").put("value", value.take(64)))
+        sendJson {
+            beginObject()
+            name("type").value("text")
+            name("value").value(value.take(64))
+            endObject()
+        }
     }
 
     fun pressKey(key: String, modifiers: Set<String> = emptySet()) {
@@ -288,7 +315,13 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     fun keyUp(key: String) = sendKey(key, "up")
 
     private fun sendKey(key: String, action: String) =
-        send(JSONObject().put("type", "key").put("action", action).put("key", key))
+        sendJson {
+            beginObject()
+            name("type").value("key")
+            name("action").value(action)
+            name("key").value(key)
+            endObject()
+        }
 
     fun mouseMove(dx: Float, dy: Float) {
         if (!dx.isFinite() || !dy.isFinite() || (kotlin.math.abs(dx) < 0.08f && kotlin.math.abs(dy) < 0.08f)) return
@@ -302,14 +335,31 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
         }
     }
 
-    fun click(button: String) =
-        send(JSONObject().put("type", "mouse").put("action", "click").put("button", button))
+    fun click(button: String) = sendJson {
+        beginObject()
+        name("type").value("mouse")
+        name("action").value("click")
+        name("button").value(button)
+        endObject()
+    }
 
-    fun mouseButton(button: String, down: Boolean) =
-        send(JSONObject().put("type", "mouse").put("action", "button").put("button", button).put("down", down))
+    fun mouseButton(button: String, down: Boolean) = sendJson {
+        beginObject()
+        name("type").value("mouse")
+        name("action").value("button")
+        name("button").value(button)
+        name("down").value(down)
+        endObject()
+    }
 
-    fun scroll(dx: Int, dy: Int) =
-        send(JSONObject().put("type", "mouse").put("action", "scroll").put("dx", dx).put("dy", dy))
+    fun scroll(dx: Int, dy: Int) = sendJson {
+        beginObject()
+        name("type").value("mouse")
+        name("action").value("scroll")
+        name("dx").value(dx)
+        name("dy").value(dy)
+        endObject()
+    }
 
     fun padButton(button: String, down: Boolean) {
         synchronized(lock) {
@@ -356,19 +406,20 @@ class PhoneControllerClient(private val onState: (ConnectionState) -> Unit) {
     }
 
     private fun sendPadNowLocked() {
-        val buttons = JSONArray()
-        heldPadButtons.forEach(buttons::put)
-        send(
-            JSONObject()
-                .put("type", "gamepad")
-                .put("leftX", leftX)
-                .put("leftY", leftY)
-                .put("rightX", rightX)
-                .put("rightY", rightY)
-                .put("leftTrigger", leftTrigger)
-                .put("rightTrigger", rightTrigger)
-                .put("buttons", buttons)
-        )
+        sendJson {
+            beginObject()
+            name("type").value("gamepad")
+            name("leftX").value(leftX.toDouble())
+            name("leftY").value(leftY.toDouble())
+            name("rightX").value(rightX.toDouble())
+            name("rightY").value(rightY.toDouble())
+            name("leftTrigger").value(leftTrigger.toDouble())
+            name("rightTrigger").value(rightTrigger.toDouble())
+            name("buttons").beginArray()
+            heldPadButtons.forEach { value(it) }
+            endArray()
+            endObject()
+        }
     }
 
     private fun resetPad() {

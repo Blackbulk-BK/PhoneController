@@ -12,7 +12,7 @@ Phone Controller is a Windows desktop host and Android remote control app for ke
 
 GitHub Actions produces both release files. Each Android APK is debug signed by CI; Android may ask you to uninstall a debug APK built by an earlier CI run before installing a newer one. That removes that app's local preferences.
 
-Android 1.2.2 fixes the mouse and gamepad crash caused by bundling a duplicate `org.json` implementation. The paired connection is retained in an Android `ViewModel`, so rotating the phone does not disconnect the desktop session.
+Android 1.2.2 avoids the reported mouse/gamepad `JSONObject.put()` crash by sending input and saving gamepad layouts with Android's `JsonWriter`. It also removes the duplicate JSON dependency. The paired connection is retained in an Android `ViewModel`, so rotating the phone does not disconnect the desktop session.
 
 ## Pair the phone and PC
 

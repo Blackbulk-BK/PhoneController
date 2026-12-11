@@ -744,14 +744,26 @@ private fun GamepadPanel(client: PhoneControllerClient, gamepadAvailable: Boolea
     var editing by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(preferences.getFloat("pad-scale", 1f).coerceIn(.75f, 1.25f)) }
     val savePositions = {
-        val data = JSONObject()
-        positions.forEach { (name, point) -> data.put(name, JSONObject().put("x", point.x).put("y", point.y)) }
-        preferences.edit().putString("pad-layout", data.toString()).apply()
+        val data = encodeJsonObject {
+            beginObject()
+            positions.forEach { (name, point) ->
+                name(name)
+                beginObject()
+                name("x").value(point.x.toDouble())
+                name("y").value(point.y.toDouble())
+                endObject()
+            }
+            endObject()
+        }
+        preferences.edit().putString("pad-layout", data).apply()
     }
     val saveMappings = {
-        val data = JSONObject()
-        mappings.forEach { (name, target) -> data.put(name, target) }
-        preferences.edit().putString("pad-mappings", data.toString()).apply()
+        val data = encodeJsonObject {
+            beginObject()
+            mappings.forEach { (name, target) -> name(name).value(target) }
+            endObject()
+        }
+        preferences.edit().putString("pad-mappings", data).apply()
     }
     val editor = PadLayoutEditor(
         positions = positions,
