@@ -8,6 +8,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Phone Controller</AssemblyName>
     <RootNamespace>PhoneController.Desktop</RootNamespace>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
+    <ApplicationIcon>..\..\assets\phone-controller-logo.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -16,5 +20,8 @@
   </ItemGroup>
   <ItemGroup Condition="Exists('../web/dist/index.html')">
     <Content Include="../web/dist/**/*" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\phone-controller-logo.png" LogicalName="PhoneController.Desktop.phone-controller-logo.png" />
   </ItemGroup>
 </Project>

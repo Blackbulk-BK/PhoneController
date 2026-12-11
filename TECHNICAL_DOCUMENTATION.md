@@ -26,7 +26,9 @@ Windows Event Log/WER inspection found a confirmed earlier desktop crash: two de
 
 Mouse and gamepad crash reports had no matching dump in the available event logs, so a lower-level device-specific root cause could not be proven from this machine. The current input path validates finite numeric data, bounds deltas and button lists, serializes input state access, releases held controls on disconnect, rate-limits/coalesces mobile mouse and gamepad updates, and catches virtual-driver initialization/update failures. The driver can be retried without restarting keyboard/mouse control.
 
-Keyboard text uses Windows Unicode `SendInput`; special characters do not depend on the host keyboard layout. The Android and browser keyboard layers include common punctuation and shifted characters. Shortcut modifiers still use virtual key events.
+Keyboard controls on Android and in the browser send physical key down/up messages. The desktop maps those virtual-key names to Windows scan codes and injects scan-code transitions, which lets games read gameplay keys as well as text fields. Unicode `SendInput` remains a separate text message path. Shifted punctuation is sent as its physical base key plus Shift, so the active Windows keyboard layout determines the resulting character.
+
+Roblox WASD and Letter Key controls keep a key down for the duration of the touch and release it on touch-up or cancellation. The ordinary keyboard layout emits a key tap. These are still injected Windows events; individual games may filter synthetic input or require the game window to have focus.
 
 ## Screen mirroring
 
@@ -36,10 +38,10 @@ ADB and scrcpy are external tools, detected from the app directory, Android SDK 
 
 ## Local state and customization
 
-Android appearance choices (theme, accent, font family, text scale) and gamepad layout positions, scale, and face-button mappings are stored in app-private SharedPreferences. Invalid layout/mapping JSON is ignored and falls back to defaults. Reset clears custom coordinates and mappings and restores default scale/theme settings.
+Android appearance choices (theme, accent, font family, text scale), keyboard scale, gamepad positions/size/opacity/mappings/sensitivity, Roblox control positions/mappings/sensitivity, and Letter Key labels/actions/mappings/row layout are stored in app-private SharedPreferences. Invalid layout/mapping JSON is ignored and falls back to defaults. Reset controls restore default layouts and values.
 
 ## Build and validation
 
-The GitHub Actions workflow builds the web app, Android debug APK, and self-contained win-x64 desktop ZIP. Tags matching `v*` publish the APK and ZIP as a release. Local Windows validation uses `dotnet build` and `npm run build`.
+The GitHub Actions workflow builds the web app, Android debug APK, and self-contained win-x64 desktop ZIP. Tags matching `v*` publish the APK and ZIP as a release. Required tools and commands are listed in [docs/installation.md](docs/installation.md).
 
-This checkout has no Android SDK/JDK/Gradle command and no Redmi 12C connected. GitHub Actions can compile the Android target, but local validation cannot establish real NSD permission behavior, phone touch sampling, ADB authorization, scrcpy window reparenting on this PC/device, or ViGEm input. Those require the actual Windows/Redmi setup.
+Validation must be reported against the specific build and device that were checked. CI compilation alone does not prove that Windows game input, every Android gesture, screen mirroring, virtual gamepad output, or audio capture works on all devices. Audio crackle is a known user-reported issue and remains outside the 1.4.0 update.

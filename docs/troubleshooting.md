@@ -32,6 +32,9 @@
 
 - Keep the desktop host running and check that the connected phone name appears in the desktop window.
 - Windows blocks `SendInput` from controlling programs running at a higher privilege level. Run Phone Controller at the same privilege level as the target app.
+- The phone's keyboard and gameplay controls send physical key down/up events; Unicode text is reserved for the separate text message path. Hold Roblox WASD or Letter Key controls while the game needs a sustained key press.
+- Some games filter injected input. If a key works in a text field but not gameplay, check that the target game allows synthetic input and that the correct game window has focus.
+- Punctuation uses the standard Windows virtual-key positions and depends on the active Windows keyboard layout.
 - On the phone, check that the touchpad recognizes taps and movement. Disconnect and reconnect to release all held keys and mouse buttons.
 
 ## Gamepad is unavailable

@@ -196,6 +196,9 @@ internal sealed class MainForm : Form
             ApplyAndSaveAppearance();
         };
         content.Controls.Add(reset);
+        var copyright = NewLabel("Copyrighted by Blackbulk Co.", 9F, FontStyle.Regular, MutedColor, 6, 5);
+        copyright.Margin = new Padding(6, 8, 6, 10);
+        content.Controls.Add(copyright);
         return page;
     }
 
@@ -484,13 +487,11 @@ internal sealed class MainForm : Form
     private Control BuildHeader()
     {
         var header = new Panel { Dock = DockStyle.Fill, BackColor = BackgroundColor };
-        var logo = new Label
+        var logo = new PictureBox
         {
-            Text = "PC",
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI Semibold", 12F, FontStyle.Bold),
-            ForeColor = BackgroundColor,
-            BackColor = AccentColor,
+            Image = LoadBrandMark(),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BackColor = Color.Transparent,
             Size = new Size(46, 46),
             Location = new Point(0, 7)
         };
@@ -511,6 +512,14 @@ internal sealed class MainForm : Form
         header.Resize += (_, _) => _hostBadge.Left = header.ClientSize.Width - _hostBadge.Width;
         header.Controls.AddRange(new Control[] { logo, title, subtitle, _hostBadge });
         return header;
+    }
+
+    private static Image LoadBrandMark()
+    {
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("PhoneController.Desktop.phone-controller-logo.png")
+            ?? throw new InvalidOperationException("The Phone Controller logo resource is missing.");
+        using var source = Image.FromStream(stream);
+        return new Bitmap(source);
     }
 
     private Control BuildMainGrid()

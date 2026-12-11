@@ -32,6 +32,18 @@ const rows: KeySpec[][] = [
 const moreKeys = ["CapsLock", "Home", "End", "PageUp", "PageDown", "Insert", "Delete"];
 
 const shiftedDigits = [..."!@#$%^&*()"];
+const shiftedKeyByCharacter: Record<string, string> = {
+  "~": "`", "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+  "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
+};
+function physicalKeyForCharacter(character: string): { key: string; shift: boolean } | null {
+  if (character === " ") return { key: "Space", shift: false };
+  if (shiftedKeyByCharacter[character]) return { key: shiftedKeyByCharacter[character], shift: true };
+  if (/^[a-z]$/i.test(character)) return { key: character.toUpperCase(), shift: character !== character.toLowerCase() };
+  if (/^[0-9]$/.test(character) || "-=[]\\;',./`".includes(character)) return { key: character, shift: false };
+  return null;
+}
+
 function keyboardRows(symbols: boolean): KeySpec[][] {
   const digits = [..."1234567890"].map((key, index) => ({ label: key, key, character: key, shifted: shiftedDigits[index] }));
   const letters = (value: string) => [...value].map((character) => ({ label: character, key: character.toUpperCase(), character, shifted: character.toUpperCase() }));
@@ -168,12 +180,15 @@ export default function App() {
       return;
     }
     if (item.character !== undefined) {
-      if (heldModifiers.current.has("Ctrl") || heldModifiers.current.has("Alt")) {
-        pulseKey(item.key || item.label);
+      const physical = physicalKeyForCharacter(item.character);
+      if (!physical) {
+        send({ type: "text", value: item.character });
         return;
       }
-      const value = heldModifiers.current.has("Shift") ? item.shifted || item.character.toUpperCase() : item.character;
-      send({ type: "text", value });
+      const addShift = physical.shift && !heldModifiers.current.has("Shift");
+      if (addShift) send({ type: "key", action: "down", key: "Shift" });
+      pulseKey(physical.key);
+      if (addShift) send({ type: "key", action: "up", key: "Shift" });
       return;
     }
     pulseKey(item.key || item.label);
@@ -192,7 +207,7 @@ export default function App() {
   return <main className="shell">
     <header className="topbar">
       <div className="brand">
-        <div className="brand-mark">PC</div>
+        <img className="brand-mark" src="/phone-controller-logo.png" alt="Phone Controller logo" />
         <div><small>LOCAL PC CONTROL</small><h1>Phone Controller</h1></div>
       </div>
       <span className={`pill ${connected ? "online" : status.includes("could not") || status.startsWith("No ") ? "warning" : ""}`}>

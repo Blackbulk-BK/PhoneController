@@ -20,6 +20,8 @@ internal static class InputRouter
     private const uint KeyUp = 0x0002;
     private const uint KeyExtended = 0x0001;
     private const uint KeyUnicode = 0x0004;
+    private const uint KeyScanCode = 0x0008;
+    private const uint MapVirtualKeyToScanCodeEx = 4;
 
     private static readonly object Sync = new();
     private static readonly HashSet<ushort> HeldKeys = new();
@@ -313,10 +315,26 @@ internal static class InputRouter
 
     private static void SendKeyboard(ushort key, bool up)
     {
-        var extended = key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E or 0x5B or 0x5C or 0xA3 or 0xA5;
-        var flags = (up ? KeyUp : 0) | (extended ? KeyExtended : 0);
-        SendInputSafe(new INPUT { type = 1, data = new INPUTUNION { keyboard = new KEYBDINPUT { wVk = key, dwFlags = flags } } });
+        var translated = MapVirtualKey(key, MapVirtualKeyToScanCodeEx);
+        if (translated == 0) return;
+
+        // Send physical scan-code transitions for held/game keys. Many games read
+        // keyboard state rather than Unicode text, so VK-only/Unicode injection can
+        // type into chat while leaving gameplay controls untouched.
+        var extended = (translated & 0xFF00) == 0xE000;
+        var flags = KeyScanCode | (up ? KeyUp : 0) | (extended ? KeyExtended : 0);
+        SendInputSafe(new INPUT
+        {
+            type = 1,
+            data = new INPUTUNION
+            {
+                keyboard = new KEYBDINPUT { wScan = (ushort)(translated & 0xFF), dwFlags = flags }
+            }
+        });
     }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
 
     private static void SendMouse(uint flags, int dx = 0, int dy = 0, uint mouseData = 0) =>
         SendInputSafe(new INPUT { type = 0, data = new INPUTUNION { mouse = new MOUSEINPUT { dx = dx, dy = dy, mouseData = mouseData, dwFlags = flags } } });

@@ -6,15 +6,13 @@ Phone Controller is a Windows desktop host and Android remote control app for ke
 
 ## Download and install
 
-- **Android APK:** download `PhoneController.apk` from [GitHub Releases](https://github.com/Blackbulk-BK/PhoneController/releases). On Android, open the downloaded APK and approve the install prompt.
-- **Windows app:** download `PhoneController-Windows.zip`, extract it, and open `Phone Controller.exe`.
-- **Source builds:** see [Build from source](#build-from-source).
+- **Android:** Android 8.0 or newer. Download `PhoneController.apk` from [GitHub Releases](https://github.com/Blackbulk-BK/PhoneController/releases), open it on the phone, and approve Android's install prompt.
+- **Windows:** Windows 10/11 x64. Download `PhoneController-Windows.zip`, extract the folder, and open `Phone Controller.exe`.
+- **Source builds:** see [Installation and development setup](docs/installation.md).
 
-GitHub Actions produces both release files. Each Android APK is debug signed by CI; Android may ask you to uninstall a debug APK built by an earlier CI run before installing a newer one. That removes that app's local preferences.
+Pairing needs both devices on the same local network. You do not need Android Studio, Java, .NET, Node.js, ADB, or scrcpy just to run the released controller apps. ADB and scrcpy are optional unless you use Phone Screen mirroring; ViGEmBus is optional unless you need virtual gamepad output.
 
-Android 1.3.0 adds separate Roblox and Letter Key layouts, a digital/analog D-pad option, gamepad opacity and turbo controls, and customized key controls. It also improves two-finger scrolling. The desktop mirror now forwards scrcpy audio on supported phones and reads the model from Android properties when wireless ADB omits it. Android 1.2.3 added laptop-style touchpad gestures and visible LT/RT trigger buttons; 1.2.2 fixed the mouse/gamepad JSON crash and retained the paired connection through rotation.
-
-Android 1.3.2 clears stale pairing details and rescans after the desktop certificate changes or a PIN expires. Desktop 1.3.1 displays the Redmi 12C retail model and correctly labels wireless ADB DNS-SD connections as Wi-Fi.
+Version 1.4.0 adds the supplied transparent logo to both apps and improves physical keyboard events for gameplay, including the Roblox and Letter Key layouts. It also adds whole-keyboard resizing, expanded gamepad mappings and joystick positioning, the Blackbulk Co. copyright line, and updated setup instructions. The existing controller modes and pairing flow are retained.
 
 ## Pair the phone and PC
 
@@ -31,14 +29,14 @@ Pairing PINs expire after five minutes, lock out an IP after five incorrect atte
 
 ## Use the controls
 
-- **Keyboard:** QWERTY, number row, Shift, Ctrl, Alt, space, navigation keys, function keys, and a symbols layer for punctuation. Shifted labels are shown on the key caps.
+- **Keyboard:** QWERTY, number row, Shift, Ctrl, Alt, space, navigation keys, function keys, and a symbols layer for punctuation. Drag the resize handle below the keyboard to change its size. Keys send physical key events; punctuation uses the active Windows keyboard layout.
 - **Mouse:** move the pointer with one finger and tap to click. Slide two fingers to scroll, pinch to zoom with Ctrl+wheel, and tap with two fingers for right-click. Hold then move to drag. The dedicated click, hold-to-drag, and scroll buttons remain available.
-- **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, visible LT/RT trigger buttons and analog trigger sliders, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to drag supported controls, resize them, remap the face buttons, save the arrangement, or reset it.
+- **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, LT/RT, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to move controls and both sticks, change their shared size and opacity, adjust stick sensitivity, remap controls, save the arrangement, or reset it. Analog LT/RT sliders are also available below the layout.
 - **Roblox:** a separate lower-left WASD pad, Shift beside it, Space near the bottom center, and a right-side camera joystick. Customize positions, scale, opacity, and key mappings in **Edit layout**.
 - **Letter Key:** a separate X/C/V/B/N row with editable labels, key mappings, action captions, row position, spacing, size, and opacity.
 - **Appearance:** open the gear menu for system/light/dark themes, accent color, font family, and text size. These preferences are saved on the phone.
 
-Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-privilege applications. Virtual Xbox gamepad output needs the ViGEmBus driver. The archived ViGEmBus project's final 1.22.0 setup removes its updater; the Windows desktop ZIP does not install system drivers automatically. If the driver is unavailable, keyboard and mouse remain usable.
+Keyboard and mouse use Windows `SendInput`; Windows blocks them from higher-privilege applications, and some games may filter injected input. Virtual Xbox gamepad output needs the ViGEmBus driver. The archived ViGEmBus project's final 1.22.0 setup removes its updater; the Windows desktop ZIP does not install system drivers automatically. If the driver is unavailable, keyboard and mouse remain usable.
 
 ## Mirror the Android screen
 
@@ -50,27 +48,7 @@ For USB, enable Developer options and USB debugging, connect with a data-capable
 
 ## Build from source
 
-### Windows desktop
-
-1. Install the .NET 8 SDK and Node.js 22 or later.
-2. Run `npm ci` and `npm run build` in `apps/web`.
-3. From the repository root, publish the desktop app:
-
-   ```powershell
-   dotnet publish apps/desktop/PhoneController.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/PhoneController
-   ```
-
-4. Run `artifacts/PhoneController/Phone Controller.exe`.
-
-ADB and scrcpy are detected from the app directory, Android SDK environment paths, or `PATH`. They are not bundled in the release ZIP.
-
-### Android APK
-
-1. Install Android Studio with Android SDK 35 and JDK 17.
-2. Open `apps/android` in Android Studio and sync Gradle.
-3. Build the `app` debug configuration. The APK is at `apps/android/app/build/outputs/apk/debug/app-debug.apk`.
-
-GitHub Actions builds the React/TypeScript web interface, Android APK, and Windows desktop ZIP on pushes. Tags beginning with `v` publish the APK and Windows ZIP to GitHub Releases.
+See [Installation and development setup](docs/installation.md) for the tools, dependencies, and commands needed for the desktop app, Android APK, and web interface. GitHub Actions builds all three on pushes and pull requests; tags beginning with `v` publish the APK and Windows ZIP.
 
 This repository is distributed under the MIT License. External tools and drivers, including ADB, scrcpy, and ViGEmBus, remain under their own licenses.
 
@@ -91,6 +69,17 @@ This repository is distributed under the MIT License. External tools and drivers
 - `protocol/messages.json` — shared JSON message contract.
 - `docs/` — connection and troubleshooting guides.
 - `.github/workflows/build.yml` — Android, Windows, web, and release builds.
+
+## Languages and libraries
+
+| Component | Languages | Main libraries and APIs |
+|---|---|---|
+| Android app | Kotlin, XML manifest | Jetpack Compose, AndroidX, OkHttp, Kotlin Coroutines, Android NSD, SharedPreferences |
+| Windows desktop | C# | .NET 8 WinForms, ASP.NET Core HTTPS/WebSockets, Makaretu DNS-SD, Windows `SendInput`, Nefarius ViGEm Client |
+| Browser UI | TypeScript, React, CSS, HTML | React, Vite, TypeScript, browser WebSocket API |
+| Shared connection | JSON | TLS-protected WebSocket messages over the local network |
+
+ADB and scrcpy are optional external tools for screen mirroring. ViGEmBus is an optional Windows driver for virtual Xbox gamepad output. See [installation and development setup](docs/installation.md) for what to install and why.
 
 ## Known validation limits
 
