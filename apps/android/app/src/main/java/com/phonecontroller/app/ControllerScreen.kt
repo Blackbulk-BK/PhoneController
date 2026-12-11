@@ -679,9 +679,8 @@ private fun KeyboardPanel(client: PhoneControllerClient) {
                 contentAlignment = Alignment.Center
             ) { Text("↘", color = Mint, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
         }
-       }
-      }
         }
+      }
     }
 }
 
