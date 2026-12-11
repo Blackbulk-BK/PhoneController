@@ -80,7 +80,7 @@ private val PadDefaultPositions = mapOf(
 private enum class ControlMode(val title: String) { KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad") }
 
 @Composable
-fun ControllerScreen() {
+fun ControllerScreen(client: PhoneControllerClient, connection: ConnectionState) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("phone-controller", android.content.Context.MODE_PRIVATE) }
     var themeChoice by remember { mutableStateOf(preferences.getString("theme", "system") ?: "system") }
@@ -114,7 +114,7 @@ fun ControllerScreen() {
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * fontScale)) {
       MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalUiPalette provides palette, androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(fontFamily = typeface)) {
-            ControllerScreenBody { showAppearance = true }
+            ControllerScreenBody(client, connection) { showAppearance = true }
             if (showAppearance) {
                 AppearanceSettingsDialog(
                     themeChoice, accentChoice, fontChoice, fontScale,
@@ -183,9 +183,8 @@ private fun AppearanceSettingsDialog(theme: String, accent: String, font: String
 }
 
 @Composable
-private fun ControllerScreenBody(onSettingsClick: () -> Unit) {
+private fun ControllerScreenBody(client: PhoneControllerClient, connection: ConnectionState, onSettingsClick: () -> Unit) {
     val context = LocalContext.current
-    var connection by remember { mutableStateOf(ConnectionState()) }
     var discovery by remember { mutableStateOf(DiscoveryState()) }
     var address by remember { mutableStateOf("") }
     var tlsFingerprint by remember { mutableStateOf("") }
@@ -194,7 +193,6 @@ private fun ControllerScreenBody(onSettingsClick: () -> Unit) {
     var selectedPc by remember { mutableStateOf<DiscoveredPc?>(null) }
     var mode by remember { mutableStateOf(ControlMode.KEYBOARD) }
 
-    val client = remember { PhoneControllerClient { connection = it } }
     val lanDiscovery = remember { LanDiscovery(context) { discovery = it } }
     val scanPermission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -223,7 +221,6 @@ private fun ControllerScreenBody(onSettingsClick: () -> Unit) {
     DisposableEffect(client, lanDiscovery) {
         onDispose {
             lanDiscovery.close()
-            client.disconnect()
         }
     }
 

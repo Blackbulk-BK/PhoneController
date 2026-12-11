@@ -12,6 +12,8 @@ Phone Controller is a Windows desktop host and Android remote control app for ke
 
 GitHub Actions produces both release files. Each Android APK is debug signed by CI; Android may ask you to uninstall a debug APK built by an earlier CI run before installing a newer one. That removes that app's local preferences.
 
+Android 1.2.2 fixes the mouse and gamepad crash caused by bundling a duplicate `org.json` implementation. The paired connection is retained in an Android `ViewModel`, so rotating the phone does not disconnect the desktop session.
+
 ## Pair the phone and PC
 
 1. Put the Windows PC and phone on the same private Wi-Fi network.
@@ -32,7 +34,7 @@ Pairing PINs expire after five minutes, lock out an IP after five incorrect atte
 - **Gamepad:** D-pad, A/B/X/Y, two analog sticks, L3/R3, triggers, shoulder buttons, View, Menu, and Guide. Tap **Edit layout** to drag buttons, resize controls, remap the face buttons, save the arrangement, or reset it.
 - **Appearance:** open the gear menu for system/light/dark themes, accent color, font family, and text size. These preferences are saved on the phone.
 
-Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-privilege applications. Virtual Xbox gamepad output needs the ViGEmBus driver. The ViGEmBus project is archived, so this optional driver is not installed or maintained by Phone Controller. If the driver is unavailable, keyboard and mouse remain usable.
+Keyboard and mouse use Windows `SendInput`; Windows will block them from higher-privilege applications. Virtual Xbox gamepad output needs the ViGEmBus driver. The archived ViGEmBus project's final 1.22.0 setup removes its updater; the Windows desktop ZIP does not install system drivers automatically. If the driver is unavailable, keyboard and mouse remain usable.
 
 ## Mirror the Android screen
 

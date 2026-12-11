@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModelProvider
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
             onSurface = Color(0xFFF1F6F8),
             error = Color(0xFFFFA99F)
         )
-        setContent { MaterialTheme(colorScheme = scheme) { ControllerScreen() } }
+        val controller = ViewModelProvider(this)[ControllerViewModel::class.java]
+        setContent { MaterialTheme(colorScheme = scheme) { ControllerScreen(controller.client, controller.connection) } }
     }
 }
