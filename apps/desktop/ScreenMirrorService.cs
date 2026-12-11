@@ -41,9 +41,30 @@ internal sealed class ScreenMirrorService : IDisposable
         if (_adbPath is null)
             return new MirrorScanResult("Android Platform Tools (adb) were not found. Install them, connect by USB, and refresh.", Array.Empty<MirrorDevice>(), Array.Empty<AdbService>());
 
-        var deviceResult = await RunAsync(_adbPath, ["devices", "-l"], TimeSpan.FromSeconds(10), cancellationToken);
+        var adbPath = _adbPath;
+        var deviceResult = await RunAsync(adbPath, ["devices", "-l"], TimeSpan.FromSeconds(10), cancellationToken);
         var devices = ParseDevices(deviceResult.Output);
-        var serviceResult = await RunAsync(_adbPath, ["mdns", "services"], TimeSpan.FromSeconds(8), cancellationToken);
+        if (deviceResult.ExitCode == 0)
+        {
+            devices = (await Task.WhenAll(devices.Select(async device =>
+            {
+                if (!device.Model.Equals("Android device", StringComparison.OrdinalIgnoreCase)) return device;
+                try
+                {
+                    var properties = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.model"], TimeSpan.FromSeconds(4), cancellationToken);
+                    var model = properties.Output.Trim().Replace('_', ' ');
+                    if (model.Length == 0)
+                    {
+                        properties = await RunAsync(adbPath, ["-s", device.Serial, "shell", "getprop", "ro.product.marketname"], TimeSpan.FromSeconds(4), cancellationToken);
+                        model = properties.Output.Trim().Replace('_', ' ');
+                    }
+                    return model.Length == 0 ? device : device with { Model = model };
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { return device; }
+            }))).ToList();
+        }
+        var serviceResult = await RunAsync(adbPath, ["mdns", "services"], TimeSpan.FromSeconds(8), cancellationToken);
         var services = ParseServices(serviceResult.Output);
         var message = deviceResult.ExitCode != 0
             ? $"ADB could not scan devices: {ShortError(deviceResult.Error)}"
@@ -96,7 +117,7 @@ internal sealed class ScreenMirrorService : IDisposable
         start.ArgumentList.Add("--max-fps=60");
         start.ArgumentList.Add("--keyboard=sdk");
         start.ArgumentList.Add("--mouse=sdk");
-        start.ArgumentList.Add("--no-audio");
+        // Audio capture/playback is enabled by scrcpy by default (Android 11+).
         var adbDirectory = _adbPath is null ? null : Path.GetDirectoryName(_adbPath);
         if (!string.IsNullOrWhiteSpace(adbDirectory))
         {
@@ -211,7 +232,8 @@ internal sealed class ScreenMirrorService : IDisposable
             if (fields.Length < 2) continue;
             var serial = fields[0];
             var state = fields[1];
-            var model = fields.FirstOrDefault(value => value.StartsWith("model:", StringComparison.Ordinal))?.Split(':', 2)[1].Replace('_', ' ') ?? "Android device";
+            var modelField = fields.FirstOrDefault(value => value.StartsWith("model:", StringComparison.Ordinal));
+            var model = modelField is null ? "Android device" : modelField.Split(':', 2)[1].Replace('_', ' ');
             var product = fields.FirstOrDefault(value => value.StartsWith("product:", StringComparison.Ordinal))?.Split(':', 2)[1] ?? "";
             devices.Add(new MirrorDevice(serial, model, product, state));
         }

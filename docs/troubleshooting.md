@@ -59,3 +59,10 @@
 - Start the mirror only after ADB reports the device state as `device` (not `unauthorized` or `offline`).
 - The app reparents scrcpy's existing window for integrated/separate viewing. If Windows or a device driver closes that window, stop the session and start it again.
 - USB or wireless debugging must remain enabled while mirroring. Disconnect from the desktop tab to stop the scrcpy process.
+
+## Phone audio is not heard on the PC
+
+- scrcpy audio forwarding requires Android 11 or newer; Android 12+ generally works without extra steps.
+- On Android 11, unlock the phone before starting mirroring.
+- Some apps prevent Android playback capture. If audio is unavailable, scrcpy continues mirroring video.
+- The desktop starts scrcpy with audio enabled by default; check Windows output device and volume.
