@@ -14,6 +14,8 @@ GitHub Actions produces both release files. Each Android APK is debug signed by 
 
 Android 1.3.0 adds separate Roblox and Letter Key layouts, a digital/analog D-pad option, gamepad opacity and turbo controls, and customized key controls. It also improves two-finger scrolling. The desktop mirror now forwards scrcpy audio on supported phones and reads the model from Android properties when wireless ADB omits it. Android 1.2.3 added laptop-style touchpad gestures and visible LT/RT trigger buttons; 1.2.2 fixed the mouse/gamepad JSON crash and retained the paired connection through rotation.
 
+Android 1.3.2 clears stale pairing details and rescans after the desktop certificate changes or a PIN expires. Desktop 1.3.1 displays the Redmi 12C retail model and correctly labels wireless ADB DNS-SD connections as Wi-Fi.
+
 ## Pair the phone and PC
 
 1. Put the Windows PC and phone on the same private Wi-Fi network.

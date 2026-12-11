@@ -7,6 +7,7 @@
 - Allow Phone Controller through Windows Firewall on private networks only.
 - If discovery still fails, use the desktop's PC IP and TLS fingerprint in the Android app. The app does not expose a port field.
 - Some older Android versions need Wi-Fi multicast reception for DNS-SD. The app requests it during its eight-second scan.
+- If the desktop app was restarted and TLS verification fails, use **Scan or try again** to discover its new certificate, compare the new verification code, and enter the currently displayed PIN. The phone now clears the stale PIN and fingerprint before rescanning.
 
 ## The desktop says HOST ERROR or pairing fails immediately
 

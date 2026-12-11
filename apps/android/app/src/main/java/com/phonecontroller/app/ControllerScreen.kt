@@ -272,7 +272,19 @@ private fun ControllerScreenBody(client: PhoneControllerClient, connection: Conn
                 onSelectPc = { selectedPc = it; address = ""; tlsFingerprint = it.tlsFingerprint; fingerprintVerified = false },
                 onConnect = { connectToPc() },
                 onRetry = {
-                    if (address.isBlank() && selectedPc == null) startDiscoveryScan()
+                    val mustRefreshPairing = connection.message.contains("TLS verification failed", ignoreCase = true) ||
+                        connection.message.contains("PIN expired", ignoreCase = true)
+                    if (mustRefreshPairing) {
+                        // A desktop restart changes its TLS certificate and pairing PIN.
+                        // Retrying the cached endpoint/fingerprint would fail forever.
+                        address = ""
+                        selectedPc = null
+                        tlsFingerprint = ""
+                        fingerprintVerified = false
+                        pin = ""
+                        lastAutomaticAttempt = ""
+                        startDiscoveryScan()
+                    } else if (address.isBlank() && selectedPc == null) startDiscoveryScan()
                     else { lastAutomaticAttempt = ""; connectToPc() }
                 }
             )
