@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1274,7 +1273,7 @@ private fun StickControl(label: String, side: String, client: PhoneControllerCli
         Box(
             Modifier.size(diameter).clip(CircleShape).background(Color(0xFF29242B).copy(alpha=LocalPadLayoutEditor.current.opacity))
                 .border(1.dp, Color(0xFF514149), CircleShape)
-                .combinedClickable(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); client.padButton(pressButton,true); client.padButton(pressButton,false) })
+                .clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); client.padButton(pressButton,true); client.padButton(pressButton,false) }
                 .pointerInput(side) {
                     fun moveTo(point: Offset) {
                         val radius = minOf(size.width, size.height) * .34f
