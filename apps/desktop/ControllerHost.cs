@@ -234,9 +234,12 @@ internal sealed class ControllerHost : IAsyncDisposable
                 {
                     InputRouter.Dispatch(document.RootElement);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    await SendAsync(socket, new { type = "error", message = "That control message could not be used" }, context.RequestAborted);
+                    CrashLog.Write(ex);
+                    // Runtime input faults must not masquerade as pairing failures.
+                    // Older Android clients close the session on a generic "error".
+                    await SendAsync(socket, new { type = "inputError", message = "An input could not be sent; pairing remains active." }, context.RequestAborted);
                 }
             }
         }

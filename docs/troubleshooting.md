@@ -62,6 +62,12 @@
 - On Redmi/Xiaomi devices, enable **Developer options > USB debugging (Security settings)**, reboot, and reconnect. Android may require this additional vendor setting before allowing injected input.
 - The phone app's Mouse panel controls the PC cursor; scrcpy controls the phone screen. They are separate input paths.
 
+## Roblox or Letter Key controls disconnect the phone
+
+- Update the Windows desktop app to version 1.4.1. This fixes the User32 scan-code lookup used by WASD, Shift, Space, and Letter Key controls.
+- Keep the Roblox window focused on the PC. Android key-down is sent while a control is held and key-up is sent when released.
+- If a future input message fails, the desktop logs the fault as an input error and keeps the paired session alive; it should not require entering the PIN again.
+
 ## scrcpy does not start or the mirror disappears
 
 - Install a Windows build from the official scrcpy release page. Keep `scrcpy.exe` with its supporting files, or add it to `PATH`.

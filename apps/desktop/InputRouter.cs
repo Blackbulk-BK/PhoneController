@@ -333,7 +333,7 @@ internal static class InputRouter
         });
     }
 
-    [DllImport("user32.dll", ExactSpelling = true)]
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW", ExactSpelling = true)]
     private static extern uint MapVirtualKey(uint code, uint mapType);
 
     private static void SendMouse(uint flags, int dx = 0, int dy = 0, uint mouseData = 0) =>

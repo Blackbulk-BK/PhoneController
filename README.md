@@ -81,6 +81,10 @@ This repository is distributed under the MIT License. External tools and drivers
 
 ADB and scrcpy are optional external tools for screen mirroring. ViGEmBus is an optional Windows driver for virtual Xbox gamepad output. See [installation and development setup](docs/installation.md) for what to install and why.
 
+## Desktop 1.4.1 gameplay input fix
+
+The desktop resolves physical key scan codes through the explicit User32 `MapVirtualKeyW` entry point. Input dispatch faults are logged and reported as nonfatal input errors, so they do not force the Android app to pair again.
+
 ## Known validation limits
 
 The v1.4.0 Android APK, Windows desktop, and web interface all built successfully in GitHub Actions. The updated desktop app launched on Windows with the bundled ADB/scrcpy tools preserved. ADB rejected installing the v1.4.0 APK on a Redmi with `INSTALL_FAILED_USER_RESTRICTED`; the Xiaomi **Install via USB** setting must permit the install. As a result, v1.4.0 phone input, orientation retention, game input, mirroring, and audio were not live-tested on that phone. Audio crackle remains a reported issue for a later update.
